@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import {
   LayoutDashboard,
   KanbanSquare,
@@ -61,6 +62,15 @@ export default function Sidebar({
     { key: string; label: string; color: StageColor; isNew?: boolean }[]
   >([]);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [checkingStageKey, setCheckingStageKey] = useState<string | null>(null);
+  const [deleteStageInfo, setDeleteStageInfo] = useState<{
+    index: number;
+    key: string;
+    label: string;
+    taskCount: number;
+  } | null>(null);
+  const [reassignTarget, setReassignTarget] = useState("");
+  const [reassigning, setReassigning] = useState(false);
 
   const lastBoardId = localStorage.getItem(LAST_BOARD_KEY);
   const quickAddBoardId =
@@ -103,12 +113,81 @@ export default function Sidebar({
     ]);
   }
 
+  // Lets you choose exactly where a new stage lands instead of always appending at the end.
+  function insertStageDraftAfter(index: number) {
+    const key = crypto.randomUUID();
+    setStageDrafts((prev) => {
+      const next = [...prev];
+      next.splice(index + 1, 0, { key, label: "", color: defaultStageColor(key), isNew: true });
+      return next;
+    });
+  }
+
   function updateStageDraft(index: number, label: string) {
     setStageDrafts((prev) => prev.map((d, i) => (i === index ? { ...d, label } : d)));
   }
 
   function updateStageDraftColor(index: number, color: StageColor) {
     setStageDrafts((prev) => prev.map((d, i) => (i === index ? { ...d, color } : d)));
+  }
+
+  async function handleDeleteStageClick(index: number) {
+    if (stageDrafts.length <= 1) return;
+    const draft = stageDrafts[index];
+    const label = draft.label.trim() || STATUS_LABELS[draft.key] || "this stage";
+
+    // A stage that was just added in this session (never saved) can't have any tasks yet —
+    // still confirm before dropping it, just skip the task-count lookup.
+    if (draft.isNew) {
+      setDeleteStageInfo({ index, key: draft.key, label, taskCount: 0 });
+      return;
+    }
+
+    setCheckingStageKey(draft.key);
+    const { count } = await supabase
+      .from("tasks")
+      .select("id", { count: "exact", head: true })
+      .eq("board_id", settingsBoard!.id)
+      .eq("status", draft.key);
+    setCheckingStageKey(null);
+
+    if (!count) {
+      setDeleteStageInfo({ index, key: draft.key, label, taskCount: 0 });
+      return;
+    }
+
+    // Only offer already-saved stages as a reassignment target — a brand-new, unsaved
+    // one could still be discarded (e.g. left unnamed) before the board settings save.
+    const options = stageDrafts.filter((d, i) => i !== index && !d.isNew);
+    if (options.length === 0) {
+      toast.error("Save your other changes first, then delete this stage");
+      return;
+    }
+    setReassignTarget(options[0].key);
+    setDeleteStageInfo({ index, key: draft.key, label, taskCount: count });
+  }
+
+  async function confirmReassignAndDeleteStage() {
+    if (!deleteStageInfo) return;
+    if (deleteStageInfo.taskCount > 0) {
+      if (!settingsBoard || !reassignTarget) return;
+      setReassigning(true);
+      const { error } = await supabase
+        .from("tasks")
+        .update({ status: reassignTarget })
+        .eq("board_id", settingsBoard.id)
+        .eq("status", deleteStageInfo.key);
+      setReassigning(false);
+      if (error) {
+        toast.error("Couldn't move those tasks");
+        return;
+      }
+      toast.success(
+        `Moved ${deleteStageInfo.taskCount} task${deleteStageInfo.taskCount === 1 ? "" : "s"}`
+      );
+    }
+    setStageDrafts((prev) => prev.filter((_, i) => i !== deleteStageInfo.index));
+    setDeleteStageInfo(null);
   }
 
   async function saveBoardSettings() {
@@ -409,13 +488,32 @@ export default function Sidebar({
                 <div className="flex flex-col gap-3">
                   {stageDrafts.map((draft, i) => (
                     <div key={draft.key} className="flex flex-col gap-1.5">
-                      <input
-                        autoFocus={draft.isNew}
-                        value={draft.label}
-                        onChange={(e) => updateStageDraft(i, e.target.value)}
-                        placeholder={draft.isNew ? "New stage" : STATUS_LABELS[draft.key]}
-                        className={SETTINGS_INPUT_CLASS}
-                      />
+                      <div className="flex items-center gap-1">
+                        <input
+                          autoFocus={draft.isNew}
+                          value={draft.label}
+                          onChange={(e) => updateStageDraft(i, e.target.value)}
+                          placeholder={draft.isNew ? "New stage" : STATUS_LABELS[draft.key]}
+                          className={`${SETTINGS_INPUT_CLASS} flex-1`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => insertStageDraftAfter(i)}
+                          title="Add stage after this one"
+                          className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-blue-600 dark:hover:bg-slate-700 dark:hover:text-blue-400"
+                        >
+                          <Plus size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteStageClick(i)}
+                          disabled={stageDrafts.length <= 1 || checkingStageKey === draft.key}
+                          title="Delete this stage"
+                          className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:hover:bg-red-500/10 dark:hover:text-red-400"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                       <div className="flex flex-wrap gap-1.5 px-0.5">
                         {STAGE_COLORS.map((color) => (
                           <button
@@ -472,6 +570,68 @@ export default function Sidebar({
                   {savingSettings ? "Saving..." : "Save"}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteStageInfo && (
+        <div className="animate-overlay-in fixed inset-0 z-[60] flex items-center justify-center bg-black/40 px-4">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-800">
+            <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+              {deleteStageInfo.taskCount > 0 ? "Move tasks before deleting?" : "Delete stage?"}
+            </h3>
+            {deleteStageInfo.taskCount > 0 ? (
+              <>
+                <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+                  <span className="font-medium text-slate-700 dark:text-slate-300">
+                    "{deleteStageInfo.label}"
+                  </span>{" "}
+                  has {deleteStageInfo.taskCount} task{deleteStageInfo.taskCount === 1 ? "" : "s"}.
+                  Choose where to move {deleteStageInfo.taskCount === 1 ? "it" : "them"} first.
+                </p>
+                <select
+                  value={reassignTarget}
+                  onChange={(e) => setReassignTarget(e.target.value)}
+                  className={`${SETTINGS_INPUT_CLASS} mt-4`}
+                >
+                  {stageDrafts
+                    .filter((d) => d.key !== deleteStageInfo.key && !d.isNew)
+                    .map((d) => (
+                      <option key={d.key} value={d.key}>
+                        {d.label || STATUS_LABELS[d.key] || d.key}
+                      </option>
+                    ))}
+                </select>
+              </>
+            ) : (
+              <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+                Are you sure you want to delete{" "}
+                <span className="font-medium text-slate-700 dark:text-slate-300">
+                  "{deleteStageInfo.label}"
+                </span>
+                ? This can't be undone.
+              </p>
+            )}
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                onClick={() => setDeleteStageInfo(null)}
+                disabled={reassigning}
+                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-60 dark:text-slate-300 dark:hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmReassignAndDeleteStage}
+                disabled={reassigning}
+                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {reassigning
+                  ? "Moving..."
+                  : deleteStageInfo.taskCount > 0
+                    ? "Move & delete stage"
+                    : "Delete"}
+              </button>
             </div>
           </div>
         </div>
