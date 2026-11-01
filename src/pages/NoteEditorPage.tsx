@@ -46,7 +46,7 @@ export default function NoteEditorPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
         <div className="h-6 w-24 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
         <div className="h-10 w-2/3 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
         <div className="h-64 animate-pulse rounded-2xl bg-white shadow-sm dark:bg-slate-800" />
@@ -56,7 +56,7 @@ export default function NoteEditorPage() {
 
   if (notFound || !note) {
     return (
-      <div className="flex flex-col items-center gap-3 py-16 text-center">
+      <div className="mx-auto flex w-full max-w-6xl flex-col items-center gap-3 py-16 text-center">
         <p className="text-sm text-slate-500 dark:text-slate-400">Note not found.</p>
         <button
           onClick={() => navigate("/notes")}
@@ -156,7 +156,7 @@ function NoteEditor({ note, startInEdit }: { note: Note; startInEdit: boolean })
   const editing = mode === "edit";
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       <div className="flex items-center justify-between">
         <button
           onClick={() => navigate("/notes")}

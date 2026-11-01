@@ -29,7 +29,10 @@ export default function AppLayout() {
           <span className="text-base font-semibold text-slate-900 dark:text-white">MySpace</span>
         </div>
         <main id="app-scroll-container" className="flex-1 overflow-y-auto overflow-x-hidden">
-          <div className="mx-auto flex h-full w-full max-w-6xl flex-col px-4 py-6 sm:px-6 sm:py-8">
+          {/* No max-width here — the board needs the full page width for its horizontal-
+              scrolling columns. Pages that want a constrained reading width (Dashboard,
+              Notes, Emails, Profile) apply their own max-w-6xl mx-auto wrapper instead. */}
+          <div className="flex h-full w-full flex-col px-4 py-6 sm:px-6 sm:py-8">
             <Outlet />
           </div>
         </main>

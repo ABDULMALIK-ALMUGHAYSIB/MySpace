@@ -46,7 +46,7 @@ export default function EmailEditorPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
         <div className="h-6 w-24 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
         <div className="h-10 w-2/3 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
         <div className="h-64 animate-pulse rounded-2xl bg-white shadow-sm dark:bg-slate-800" />
@@ -56,7 +56,7 @@ export default function EmailEditorPage() {
 
   if (notFound || !email) {
     return (
-      <div className="flex flex-col items-center gap-3 py-16 text-center">
+      <div className="mx-auto flex w-full max-w-6xl flex-col items-center gap-3 py-16 text-center">
         <p className="text-sm text-slate-500 dark:text-slate-400">Email not found.</p>
         <button
           onClick={() => navigate("/emails")}
@@ -156,7 +156,7 @@ function EmailEditor({ email, startInEdit }: { email: Email; startInEdit: boolea
   const editing = mode === "edit";
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       <div className="flex items-center justify-between">
         <button
           onClick={() => navigate("/emails")}

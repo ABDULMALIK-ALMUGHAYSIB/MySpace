@@ -97,7 +97,7 @@ export default function DashboardPage() {
   const firstName = (user?.user_metadata?.name as string | undefined)?.split(" ")[0];
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
       <div>
         <h1 className="text-2xl font-semibold text-slate-900 dark:text-white">
           Welcome back{firstName ? `, ${firstName}` : ""}
