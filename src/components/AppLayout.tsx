@@ -11,7 +11,7 @@ export default function AppLayout() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   return (
-    <div className="flex h-screen flex-1 overflow-hidden bg-slate-50 dark:bg-slate-900">
+    <div className="flex h-screen flex-1 overflow-hidden bg-[var(--g-canvas)]">
       <Sidebar
         userName={userName}
         userEmail={userEmail}
@@ -19,10 +19,10 @@ export default function AppLayout() {
         onMobileClose={() => setMobileNavOpen(false)}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900 md:hidden">
+        <div className="flex items-center gap-3 border-b border-[var(--g-line)] bg-[var(--g-nav)] px-4 py-3 md:hidden">
           <button
             onClick={() => setMobileNavOpen(true)}
-            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="rounded-lg p-2 text-slate-600 hover:bg-[var(--g-hover)] dark:text-slate-300"
           >
             <Menu size={20} />
           </button>

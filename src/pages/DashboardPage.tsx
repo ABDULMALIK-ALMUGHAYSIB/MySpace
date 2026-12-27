@@ -112,11 +112,11 @@ export default function DashboardPage() {
           ? Array.from({ length: 4 }).map((_, i) => (
               <div
                 key={i}
-                className="rounded-2xl bg-white p-5 shadow-sm dark:bg-slate-800"
+                className="rounded-2xl bg-[var(--g-panel)] p-5 shadow-sm"
               >
-                <div className="mb-3 h-8 w-8 animate-pulse rounded-lg bg-slate-200 dark:bg-slate-700" />
-                <div className="mb-2 h-7 w-10 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
-                <div className="h-4 w-20 animate-pulse rounded bg-slate-100 dark:bg-slate-700/60" />
+                <div className="mb-3 h-8 w-8 animate-pulse rounded-lg bg-[var(--g-skeleton)]" />
+                <div className="mb-2 h-7 w-10 animate-pulse rounded bg-[var(--g-skeleton)]" />
+                <div className="h-4 w-20 animate-pulse rounded bg-[var(--g-skeleton-soft)]" />
               </div>
             ))
           : tiles.map((tile) => {
@@ -124,7 +124,7 @@ export default function DashboardPage() {
               return (
                 <div
                   key={tile.label}
-                  className="rounded-2xl bg-white p-5 shadow-sm transition-transform hover:-translate-y-0.5 dark:bg-slate-800"
+                  className="rounded-2xl bg-[var(--g-panel)] p-5 shadow-sm transition-transform hover:-translate-y-0.5"
                 >
                   <div className={`mb-3 inline-flex rounded-lg p-2 ${tile.color}`}>
                     <Icon size={18} />
@@ -141,15 +141,15 @@ export default function DashboardPage() {
       <div className="flex flex-col gap-6">
         {loading || boardsLoading
           ? Array.from({ length: 2 }).map((_, i) => (
-              <div key={i} className="rounded-2xl bg-white p-6 shadow-sm dark:bg-slate-800">
-                <div className="mb-4 h-5 w-32 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
+              <div key={i} className="rounded-2xl bg-[var(--g-panel)] p-6 shadow-sm">
+                <div className="mb-4 h-5 w-32 animate-pulse rounded bg-[var(--g-skeleton)]" />
                 <ul className="flex flex-col divide-y divide-slate-100 dark:divide-slate-700">
                   {Array.from({ length: 2 }).map((_, j) => (
                     <li key={j} className="flex items-center gap-4 py-3">
-                      <div className="h-9 w-9 shrink-0 animate-pulse rounded-full bg-slate-200 dark:bg-slate-700" />
+                      <div className="h-9 w-9 shrink-0 animate-pulse rounded-full bg-[var(--g-skeleton)]" />
                       <div className="min-w-0 flex-1">
-                        <div className="mb-2 h-4 w-1/2 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
-                        <div className="h-3 w-1/3 animate-pulse rounded bg-slate-100 dark:bg-slate-700/60" />
+                        <div className="mb-2 h-4 w-1/2 animate-pulse rounded bg-[var(--g-skeleton)]" />
+                        <div className="h-3 w-1/3 animate-pulse rounded bg-[var(--g-skeleton-soft)]" />
                       </div>
                     </li>
                   ))}
@@ -163,7 +163,7 @@ export default function DashboardPage() {
               const boardUpcoming = upcomingFor(boardTasks);
 
               return (
-                <div key={board.id} className="rounded-2xl bg-white p-6 shadow-sm dark:bg-slate-800">
+                <div key={board.id} className="rounded-2xl bg-[var(--g-panel)] p-6 shadow-sm">
                   <div className="mb-4 flex items-center justify-between">
                     <div>
                       <h2 className="text-lg font-semibold text-slate-900 dark:text-white">

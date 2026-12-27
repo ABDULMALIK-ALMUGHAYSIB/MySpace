@@ -17,6 +17,10 @@
         var stored = localStorage.getItem("theme");
         var dark = stored ? stored === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
         if (dark) document.documentElement.classList.add("dark");
+        // Set the ground here too, not just in React: otherwise the first paint
+        // uses the default palette and visibly swaps once the app mounts.
+        var ground = localStorage.getItem("ground");
+        document.documentElement.setAttribute("data-ground", ground || "midnight");
       })();
     </script>
   </head>

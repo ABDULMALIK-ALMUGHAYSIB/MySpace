@@ -5,7 +5,7 @@ import { useAuth } from "@/context/AuthProvider";
 import { avatarColor, initials } from "@/lib/task-meta";
 
 const INPUT_CLASS =
-  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white";
+  "w-full rounded-lg border border-[var(--g-line)] bg-[var(--g-field)] px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:text-white";
 
 export default function ProfilePage() {
   const { user } = useAuth();
@@ -63,7 +63,7 @@ export default function ProfilePage() {
         </p>
       </div>
 
-      <div className="flex items-center gap-4 rounded-2xl bg-white p-6 shadow-sm dark:bg-slate-800">
+      <div className="flex items-center gap-4 rounded-2xl bg-[var(--g-panel)] p-6 shadow-sm">
         <div
           className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-lg font-semibold text-white ${avatarColor(
             email
@@ -81,7 +81,7 @@ export default function ProfilePage() {
 
       <form
         onSubmit={handleSaveName}
-        className="flex flex-col gap-4 rounded-2xl bg-white p-6 shadow-sm dark:bg-slate-800"
+        className="flex flex-col gap-4 rounded-2xl bg-[var(--g-panel)] p-6 shadow-sm"
       >
         <h2 className="text-base font-semibold text-slate-900 dark:text-white">Name</h2>
 
@@ -115,7 +115,7 @@ export default function ProfilePage() {
 
       <form
         onSubmit={handleSavePassword}
-        className="flex flex-col gap-4 rounded-2xl bg-white p-6 shadow-sm dark:bg-slate-800"
+        className="flex flex-col gap-4 rounded-2xl bg-[var(--g-panel)] p-6 shadow-sm"
       >
         <h2 className="text-base font-semibold text-slate-900 dark:text-white">
           Change password

@@ -12,6 +12,20 @@ export type Board = {
   created_at: string;
 };
 
+// A short reminder pinned to one board's Notes column. Separate from Note, which is a
+// full BlockNote document on the Notes page.
+export type BoardNote = {
+  id: string;
+  title: string;
+  body: string;
+  pinned: boolean;
+  position: number;
+  board_id: string;
+  user_id: string;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Note = {
   id: string;
   title: string;

@@ -27,13 +27,13 @@ import {
   initials,
 } from "@/lib/task-meta";
 import { supabase } from "@/lib/supabase";
-import { useTheme } from "@/lib/theme";
+import { GROUNDS, useTheme } from "@/lib/theme";
 import { useBoards } from "@/context/BoardsProvider";
 import { LAST_BOARD_KEY } from "@/lib/last-board";
 import type { Board } from "@/lib/types";
 
 const SETTINGS_INPUT_CLASS =
-  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white";
+  "w-full rounded-lg border border-[var(--g-line)] bg-[var(--g-field)] px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:text-white";
 
 export default function Sidebar({
   userName,
@@ -50,7 +50,7 @@ export default function Sidebar({
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
-  const { isDark, toggle } = useTheme();
+  const { isDark, toggle, ground, setGround } = useTheme();
   const { boards, createBoard, renameBoard, deleteBoard, updateStages } = useBoards();
 
   const [addingBoard, setAddingBoard] = useState(false);
@@ -240,14 +240,14 @@ export default function Sidebar({
         <div onClick={onMobileClose} className="fixed inset-0 z-30 bg-black/40 md:hidden" />
       )}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col bg-slate-950 px-4 py-6 transition-transform duration-200 ease-out md:static md:translate-x-0 md:transition-none ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col bg-[var(--g-rail)] px-4 py-6 transition-transform duration-200 ease-out md:static md:translate-x-0 md:transition-none ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         } ${collapsed ? "md:w-20 md:px-2" : "md:w-64 md:px-4"}`}
       >
       <button
         onClick={() => setCollapsed((v) => !v)}
         title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        className={`mb-8 flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-slate-900 ${
+        className={`mb-8 flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-[var(--g-rail-hover)] ${
           collapsed ? "justify-center" : ""
         }`}
       >
@@ -267,7 +267,7 @@ export default function Sidebar({
           } ${
             location.pathname === "/"
               ? "bg-slate-800 text-white"
-              : "text-slate-400 hover:bg-slate-900 hover:text-white"
+              : "text-slate-400 hover:bg-[var(--g-rail-hover)] hover:text-white"
           }`}
         >
           <LayoutDashboard size={18} />
@@ -283,7 +283,7 @@ export default function Sidebar({
           } ${
             location.pathname.startsWith("/notes")
               ? "bg-slate-800 text-white"
-              : "text-slate-400 hover:bg-slate-900 hover:text-white"
+              : "text-slate-400 hover:bg-[var(--g-rail-hover)] hover:text-white"
           }`}
         >
           <NotebookText size={18} />
@@ -299,7 +299,7 @@ export default function Sidebar({
           } ${
             location.pathname.startsWith("/emails")
               ? "bg-slate-800 text-white"
-              : "text-slate-400 hover:bg-slate-900 hover:text-white"
+              : "text-slate-400 hover:bg-[var(--g-rail-hover)] hover:text-white"
           }`}
         >
           <Mail size={18} />
@@ -314,7 +314,7 @@ export default function Sidebar({
             className={`flex items-center justify-center rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
               location.pathname.startsWith("/board")
                 ? "bg-slate-800 text-white"
-                : "text-slate-400 hover:bg-slate-900 hover:text-white"
+                : "text-slate-400 hover:bg-[var(--g-rail-hover)] hover:text-white"
             }`}
           >
             <KanbanSquare size={18} />
@@ -328,7 +328,7 @@ export default function Sidebar({
               <button
                 onClick={() => setAddingBoard(true)}
                 title="Add board"
-                className="rounded p-1 text-slate-500 hover:bg-slate-900 hover:text-white"
+                className="rounded p-1 text-slate-500 hover:bg-[var(--g-rail-hover)] hover:text-white"
               >
                 <Plus size={14} />
               </button>
@@ -344,7 +344,7 @@ export default function Sidebar({
                     className={`flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                       active
                         ? "bg-slate-800 text-white"
-                        : "text-slate-400 hover:bg-slate-900 hover:text-white"
+                        : "text-slate-400 hover:bg-[var(--g-rail-hover)] hover:text-white"
                     }`}
                   >
                     <KanbanSquare size={16} className="shrink-0" />
@@ -353,7 +353,7 @@ export default function Sidebar({
                   <button
                     onClick={() => openBoardSettings(board)}
                     title="Board settings"
-                    className="shrink-0 rounded p-1 text-slate-500 opacity-0 hover:bg-slate-900 hover:text-white group-hover/board:opacity-100"
+                    className="shrink-0 rounded p-1 text-slate-500 opacity-0 hover:bg-[var(--g-rail-hover)] hover:text-white group-hover/board:opacity-100"
                   >
                     <Settings size={13} />
                   </button>
@@ -372,17 +372,17 @@ export default function Sidebar({
                     if (e.key === "Escape") setAddingBoard(false);
                   }}
                   placeholder="Board name"
-                  className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-sm text-white outline-none focus:border-blue-500"
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--g-rail-line)] bg-[var(--g-rail-hover)] px-2 py-1 text-sm text-white outline-none focus:border-blue-500"
                 />
                 <button
                   onClick={submitNewBoard}
-                  className="shrink-0 rounded p-1 text-emerald-400 hover:bg-slate-900"
+                  className="shrink-0 rounded p-1 text-emerald-400 hover:bg-[var(--g-rail-hover)]"
                 >
                   <Check size={14} />
                 </button>
                 <button
                   onClick={() => setAddingBoard(false)}
-                  className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-900"
+                  className="shrink-0 rounded p-1 text-slate-400 hover:bg-[var(--g-rail-hover)]"
                 >
                   <X size={14} />
                 </button>
@@ -405,7 +405,7 @@ export default function Sidebar({
       <button
         onClick={toggle}
         title={isDark ? "Switch to light mode" : "Switch to dark mode"}
-        className={`mb-4 flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-400 hover:bg-slate-900 hover:text-white ${
+        className={`mb-4 flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-400 hover:bg-[var(--g-rail-hover)] hover:text-white ${
           collapsed ? "justify-center" : ""
         }`}
       >
@@ -413,8 +413,35 @@ export default function Sidebar({
         {!collapsed && (isDark ? "Light mode" : "Dark mode")}
       </button>
 
+      {/* The grounds only change what dark mode looks like, so the picker is hidden
+          in light mode rather than shown doing nothing. */}
+      {isDark && (
+        <div
+          className={`mb-4 flex gap-1.5 ${collapsed ? "flex-col items-center" : "px-3"}`}
+          role="radiogroup"
+          aria-label="Dark background"
+        >
+          {GROUNDS.map((g) => (
+            <button
+              key={g.key}
+              role="radio"
+              aria-checked={ground === g.key}
+              aria-label={g.label}
+              title={g.label}
+              onClick={() => setGround(g.key)}
+              style={{ background: g.swatch }}
+              className={`h-5 w-5 shrink-0 rounded-md ring-offset-2 ring-offset-[var(--g-rail)] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                ground === g.key
+                  ? "ring-2 ring-white"
+                  : "ring-1 ring-white/25 hover:ring-white/60"
+              }`}
+            />
+          ))}
+        </div>
+      )}
+
       <div
-        className={`flex items-center gap-1 rounded-lg border-t border-slate-800 pt-4 ${
+        className={`flex items-center gap-1 rounded-lg border-t border-[var(--g-rail-line)] pt-4 ${
           collapsed ? "flex-col px-0" : "px-2"
         }`}
       >
@@ -422,9 +449,9 @@ export default function Sidebar({
           to="/profile"
           onClick={onMobileClose}
           title={collapsed ? `${userName} — Profile` : undefined}
-          className={`flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1 hover:bg-slate-900 ${
+          className={`flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1 hover:bg-[var(--g-rail-hover)] ${
             collapsed ? "justify-center" : ""
-          } ${location.pathname === "/profile" ? "bg-slate-900" : ""}`}
+          } ${location.pathname === "/profile" ? "bg-[var(--g-rail-hover)]" : ""}`}
         >
           <div
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white ${avatarColor(
@@ -443,7 +470,7 @@ export default function Sidebar({
         <button
           onClick={() => setConfirmSignOut(true)}
           title="Sign out"
-          className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-slate-900 hover:text-white"
+          className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-[var(--g-rail-hover)] hover:text-white"
         >
           <LogOut size={16} />
         </button>
@@ -456,14 +483,14 @@ export default function Sidebar({
           narrow box instead of centering them on the full page. */}
       {settingsBoard && (
         <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-800">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-[var(--g-panel)] p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
                 Board settings
               </h3>
               <button
                 onClick={() => setSettingsBoard(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
+                className="rounded-lg p-1 text-slate-400 hover:bg-[var(--g-hover)]"
               >
                 <X size={18} />
               </button>
@@ -500,7 +527,7 @@ export default function Sidebar({
                           type="button"
                           onClick={() => insertStageDraftAfter(i)}
                           title="Add stage after this one"
-                          className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-blue-600 dark:hover:bg-slate-700 dark:hover:text-blue-400"
+                          className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-[var(--g-hover)] hover:text-blue-600 dark:hover:text-blue-400"
                         >
                           <Plus size={15} />
                         </button>
@@ -558,7 +585,7 @@ export default function Sidebar({
                 <button
                   onClick={() => setSettingsBoard(null)}
                   disabled={savingSettings}
-                  className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-60 dark:text-slate-300 dark:hover:bg-slate-700"
+                  className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-[var(--g-hover)] disabled:opacity-60 dark:text-slate-300"
                 >
                   Cancel
                 </button>
@@ -577,7 +604,7 @@ export default function Sidebar({
 
       {deleteStageInfo && (
         <div className="animate-overlay-in fixed inset-0 z-[60] flex items-center justify-center bg-black/40 px-4">
-          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-800">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-[var(--g-panel)] p-6 shadow-xl">
             <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
               {deleteStageInfo.taskCount > 0 ? "Move tasks before deleting?" : "Delete stage?"}
             </h3>
@@ -617,7 +644,7 @@ export default function Sidebar({
               <button
                 onClick={() => setDeleteStageInfo(null)}
                 disabled={reassigning}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-60 dark:text-slate-300 dark:hover:bg-slate-700"
+                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-[var(--g-hover)] disabled:opacity-60 dark:text-slate-300"
               >
                 Cancel
               </button>
@@ -639,7 +666,7 @@ export default function Sidebar({
 
       {deleteBoardTarget && (
         <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-800">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-[var(--g-panel)] p-6 shadow-xl">
             <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Delete board?</h3>
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
               Are you sure you want to delete{" "}
@@ -651,7 +678,7 @@ export default function Sidebar({
             <div className="mt-6 flex justify-end gap-2">
               <button
                 onClick={() => setDeleteBoardTarget(null)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-[var(--g-hover)] dark:text-slate-300"
               >
                 Cancel
               </button>
@@ -668,7 +695,7 @@ export default function Sidebar({
 
       {confirmSignOut && (
         <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-800">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-[var(--g-panel)] p-6 shadow-xl">
             <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Sign out?</h3>
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
               Are you sure you want to sign out of MySpace?
@@ -676,7 +703,7 @@ export default function Sidebar({
             <div className="mt-6 flex justify-end gap-2">
               <button
                 onClick={() => setConfirmSignOut(false)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-[var(--g-hover)] dark:text-slate-300"
               >
                 Cancel
               </button>

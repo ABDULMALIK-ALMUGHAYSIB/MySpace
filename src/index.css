@@ -2,17 +2,110 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ---------------------------------------------------------------------------
+   Surface tokens.
+
+   Every background and hairline in the app comes from one of these eight, so a
+   whole dark palette ("ground") is a block of eight values rather than a sweep
+   through hundreds of dark:bg-slate-* classes. Light mode is the :root block;
+   each html.dark[data-ground] block replaces the same eight.
+
+   Tasks and notes are deliberately absent from this list — cards stay white in
+   both modes, which is the point of the dark grounds: the only white on screen
+   is your actual work.
+
+   Adding a ground = copy one block, change eight hexes, add it to GROUNDS in
+   src/lib/theme.ts. No component changes.
+   --------------------------------------------------------------------------- */
 :root {
   --background: #ffffff;
   --foreground: #171717;
+
+  --g-canvas: #f8fafc; /* the page behind everything */
+  --g-nav: #ffffff; /* sidebar */
+  --g-panel: #ffffff; /* modals, dashboard tiles, note cards */
+  --g-column: #f1f5f9; /* the focus column's ground */
+  --g-column-soft: #f4f6f9; /* the summary columns' ground */
+  --g-field: #ffffff; /* inputs and selects */
+  --g-hover: #f1f5f9; /* hover fill on quiet buttons */
+  --g-line: #e2e8f0; /* hairlines */
+  --g-skeleton: #e2e8f0; /* loading placeholder bars */
+  --g-skeleton-soft: #f1f5f9; /* the secondary line in a placeholder */
+  --g-rail: #020617;
+  --g-rail-hover: #0f172a;
+  --g-rail-line: #1e293b;
 }
 
 html {
   color-scheme: light;
 }
 
-html.dark {
+/* Midnight is the default ground, so plain html.dark already looks right before
+   the stored preference is applied. */
+html.dark,
+html.dark[data-ground="midnight"] {
   color-scheme: dark;
+  --g-canvas: #101729;
+  --g-nav: #090d1a;
+  --g-panel: #1a2238;
+  --g-column: #1a2238;
+  --g-column-soft: #151c31;
+  --g-field: #222c45;
+  --g-hover: #222c45;
+  --g-line: #2a3450;
+  --g-skeleton: #222c45;
+  --g-skeleton-soft: #1a2238;
+  --g-rail: #090d1a;
+  --g-rail-hover: #141d33;
+  --g-rail-line: #1e2740;
+}
+
+html.dark[data-ground="espresso"] {
+  --g-canvas: #1e1813;
+  --g-nav: #140f0b;
+  --g-panel: #2b231c;
+  --g-column: #2b231c;
+  --g-column-soft: #241d17;
+  --g-field: #372e25;
+  --g-hover: #372e25;
+  --g-line: #3d3328;
+  --g-skeleton: #372e25;
+  --g-skeleton-soft: #2b231c;
+  --g-rail: #140f0b;
+  --g-rail-hover: #241c15;
+  --g-rail-line: #2e251c;
+}
+
+html.dark[data-ground="petrol"] {
+  --g-canvas: #0c1b20;
+  --g-nav: #061013;
+  --g-panel: #15282f;
+  --g-column: #15282f;
+  --g-column-soft: #102229;
+  --g-field: #1d3741;
+  --g-hover: #1d3741;
+  --g-line: #213c45;
+  --g-skeleton: #1d3741;
+  --g-skeleton-soft: #15282f;
+  --g-rail: #061013;
+  --g-rail-hover: #0f2429;
+  --g-rail-line: #15303a;
+}
+
+html.dark[data-ground="aubergine"] {
+  --g-canvas: #1b1324;
+  --g-nav: #120c18;
+  --g-panel: #271c33;
+  --g-column: #271c33;
+  --g-column-soft: #21182c;
+  --g-field: #32253f;
+  --g-hover: #32253f;
+  --g-line: #382948;
+  --g-skeleton: #32253f;
+  --g-skeleton-soft: #271c33;
+  --g-rail: #120c18;
+  --g-rail-hover: #1f1630;
+  --g-rail-line: #2b2039;
 }
 
 body {

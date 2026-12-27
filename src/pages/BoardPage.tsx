@@ -4,9 +4,12 @@ import {
   ArrowLeftRight,
   Check,
   CircleAlert,
-  GripVertical,
+  Crosshair,
   Inbox,
+  ListChecks,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   Search,
   Trash2,
@@ -17,18 +20,19 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/context/AuthProvider";
 import { useBoards } from "@/context/BoardsProvider";
 import { LAST_BOARD_KEY } from "@/lib/last-board";
-import type { NotesType, Task } from "@/lib/types";
+import type { BoardNote, NotesType, Task } from "@/lib/types";
 import {
   PRIORITIES,
   PRIORITY_STYLES,
   type PriorityValue,
   STAGE_COLOR_BORDER_CLASS,
+  STAGE_COLOR_SWATCH_CLASS,
   type StageColor,
   STATUSES,
   STATUS_LABELS,
   type StatusValue,
   avatarColor,
-  cardTint,
+  cardEdge,
   daysRemaining,
   defaultStageColor,
   forceLight,
@@ -38,13 +42,41 @@ import {
 } from "@/lib/task-meta";
 
 const INPUT_CLASS =
-  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white";
+  "w-full rounded-lg border border-[var(--g-line)] bg-[var(--g-field)] px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:text-white";
 
 // 1x1 transparent gif used to suppress the browser's own (semi-transparent) drag
 // ghost so we can render a fully opaque custom preview that follows the cursor instead.
 const BLANK_DRAG_IMAGE = new Image();
 BLANK_DRAG_IMAGE.src =
   "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBTAA7";
+
+// The board gives one stage ("the focus stage") about half the row width and renders its
+// cards in full, while the rest stay narrow summary columns — so the stage you're actually
+// working in is the one your eye lands on. Which stage that is lives in localStorage per
+// board rather than in the database: it's a per-device viewing preference, not board data.
+const FOCUS_STAGE_KEY = "myspace:focus-stage";
+
+function readFocusStage(boardId: string | undefined): StatusValue | null {
+  if (!boardId) return null;
+  try {
+    const raw = localStorage.getItem(FOCUS_STAGE_KEY);
+    if (!raw) return null;
+    return (JSON.parse(raw) as Record<string, StatusValue>)[boardId] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeFocusStage(boardId: string, status: StatusValue) {
+  try {
+    const raw = localStorage.getItem(FOCUS_STAGE_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, StatusValue>) : {};
+    map[boardId] = status;
+    localStorage.setItem(FOCUS_STAGE_KEY, JSON.stringify(map));
+  } catch {
+    // A full or disabled localStorage just means the preference doesn't persist.
+  }
+}
 
 const emptyForm = {
   title: "",
@@ -90,6 +122,16 @@ export default function BoardPage() {
   );
   const [viewTask, setViewTask] = useState<Task | null>(null);
   const [moveTarget, setMoveTarget] = useState<Task | null>(null);
+  const [focusStagePref, setFocusStagePref] = useState<StatusValue | null>(() =>
+    readFocusStage(boardId)
+  );
+  const [notes, setNotes] = useState<BoardNote[]>([]);
+  // False until the board_notes table exists — the column then explains what to run
+  // instead of sitting there empty and broken.
+  const [notesTableReady, setNotesTableReady] = useState(true);
+  const [noteDraft, setNoteDraft] = useState<BoardNote | "new" | null>(null);
+  const [noteForm, setNoteForm] = useState({ title: "", body: "" });
+  const [savingNote, setSavingNote] = useState(false);
   const dragGrabOffset = useRef({ x: 24, y: 16 });
   const dragPosRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -132,6 +174,7 @@ export default function BoardPage() {
   useEffect(() => {
     if (!boardId) return;
     localStorage.setItem(LAST_BOARD_KEY, boardId);
+    setFocusStagePref(readFocusStage(boardId));
   }, [boardId]);
 
   useEffect(() => {
@@ -146,6 +189,23 @@ export default function BoardPage() {
         setTasks(data ?? []);
         setLoading(false);
       });
+  }, [boardId]);
+
+  useEffect(() => {
+    if (!boardId) return;
+    let active = true;
+    supabase
+      .from("board_notes")
+      .select("*")
+      .eq("board_id", boardId)
+      .then(({ data, error }) => {
+        if (!active) return;
+        setNotesTableReady(!error);
+        setNotes(data ?? []);
+      });
+    return () => {
+      active = false;
+    };
   }, [boardId]);
 
   useEffect(() => {
@@ -177,6 +237,83 @@ export default function BoardPage() {
   function stageColorClass(status: StatusValue) {
     const color = (board?.stage_colors?.[status] as StageColor) || defaultStageColor(status);
     return STAGE_COLOR_BORDER_CLASS[color];
+  }
+
+  function stageSwatchClass(status: StatusValue) {
+    const color = (board?.stage_colors?.[status] as StageColor) || defaultStageColor(status);
+    return STAGE_COLOR_SWATCH_CLASS[color];
+  }
+
+  // Pinned notes float to the top; the rest keep their insertion order.
+  const sortedNotes = useMemo(
+    () =>
+      [...notes].sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return a.position - b.position;
+      }),
+    [notes]
+  );
+
+  function openNewNote() {
+    setNoteForm({ title: "", body: "" });
+    setNoteDraft("new");
+  }
+
+  function openEditNote(n: BoardNote) {
+    setNoteForm({ title: n.title, body: n.body });
+    setNoteDraft(n);
+  }
+
+  async function saveNote() {
+    if (!user || !boardId || !noteDraft) return;
+    const title = noteForm.title.trim();
+    const body = noteForm.body.trim();
+    if (!title && !body) return;
+    setSavingNote(true);
+
+    if (noteDraft === "new") {
+      const position = notes.length ? Math.max(...notes.map((n) => n.position)) + 1000 : 1000;
+      const { data, error } = await supabase
+        .from("board_notes")
+        .insert({ title, body, board_id: boardId, user_id: user.id, position })
+        .select()
+        .single();
+      if (data) setNotes((prev) => [...prev, data]);
+      else if (error) toast.error("Couldn't save the note");
+    } else {
+      const { data, error } = await supabase
+        .from("board_notes")
+        .update({ title, body })
+        .eq("id", noteDraft.id)
+        .select()
+        .single();
+      if (data) setNotes((prev) => prev.map((n) => (n.id === data.id ? data : n)));
+      else if (error) toast.error("Couldn't save the note");
+    }
+
+    setSavingNote(false);
+    setNoteDraft(null);
+  }
+
+  async function toggleNotePin(n: BoardNote) {
+    setNotes((prev) => prev.map((x) => (x.id === n.id ? { ...x, pinned: !x.pinned } : x)));
+    await supabase.from("board_notes").update({ pinned: !n.pinned }).eq("id", n.id);
+  }
+
+  async function deleteNote(n: BoardNote) {
+    setNotes((prev) => prev.filter((x) => x.id !== n.id));
+    setNoteDraft(null);
+    const { error } = await supabase.from("board_notes").delete().eq("id", n.id);
+    if (error) {
+      toast.error("Couldn't delete the note");
+      setNotes((prev) => [...prev, n]);
+    }
+  }
+
+  function chooseFocusStage(status: StatusValue) {
+    if (!boardId) return;
+    writeFocusStage(boardId, status);
+    setFocusStagePref(status);
   }
 
   const requesterOptions = useMemo(
@@ -402,6 +539,32 @@ export default function BoardPage() {
   // Either way, each column scrolls vertically within itself once it has many tasks.
   const manyColumns = columns.length > 4;
 
+  // The widened column. Falls back to the built-in "In Progress" stage, then to the
+  // second stage, since a board's first stage is almost always the untouched inbox.
+  const focusStatus =
+    focusStagePref && stages.includes(focusStagePref)
+      ? focusStagePref
+      : stages.includes("InProgress")
+        ? "InProgress"
+        : (stages[1] ?? stages[0] ?? null);
+
+  // The built-in "Done" stage shrinks further than the other summary columns — it's
+  // there for reassurance, not for reading.
+  const railStatus = stages.includes("Done") && focusStatus !== "Done" ? "Done" : null;
+
+  function columnWidthClass(status: StatusValue) {
+    const isFocus = status === focusStatus;
+    const isRail = status === railStatus;
+    if (manyColumns) {
+      if (isFocus) return "md:w-[25rem] md:shrink-0";
+      if (isRail) return "md:w-32 md:shrink-0";
+      return "md:w-44 md:shrink-0";
+    }
+    if (isFocus) return "md:min-w-0 md:flex-[2.3]";
+    if (isRail) return "md:w-28 md:shrink-0";
+    return "md:w-36 md:shrink-0";
+  }
+
   const draggingTask = tasks.find((t) => t.id === draggingId) ?? null;
 
   return (
@@ -417,7 +580,7 @@ export default function BoardPage() {
                 if (e.key === "Enter") saveRenameBoard();
                 if (e.key === "Escape") setEditingBoardName(false);
               }}
-              className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-2xl font-semibold text-slate-900 outline-none focus:border-blue-500 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+              className="rounded-lg border border-[var(--g-line)] bg-[var(--g-panel)] px-2 py-1 text-2xl font-semibold text-slate-900 outline-none focus:border-blue-500 dark:text-white"
             />
             <button
               onClick={saveRenameBoard}
@@ -427,7 +590,7 @@ export default function BoardPage() {
             </button>
             <button
               onClick={() => setEditingBoardName(false)}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-[var(--g-hover)]"
             >
               <X size={18} />
             </button>
@@ -439,7 +602,7 @@ export default function BoardPage() {
             </h1>
             <button
               onClick={startRenameBoard}
-              className="rounded-lg p-1.5 text-slate-300 opacity-0 hover:bg-slate-100 hover:text-slate-600 group-hover:opacity-100 dark:hover:bg-slate-700 dark:hover:text-slate-300"
+              className="rounded-lg p-1.5 text-slate-300 opacity-0 hover:bg-[var(--g-hover)] hover:text-slate-600 group-hover:opacity-100 dark:hover:text-slate-300"
               title="Rename board"
             >
               <Pencil size={15} />
@@ -469,7 +632,7 @@ export default function BoardPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search tasks..."
-              className="w-48 rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-8 text-sm text-slate-700 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              className="w-48 rounded-lg border border-[var(--g-line)] bg-[var(--g-panel)] py-2 pl-9 pr-8 text-sm text-slate-700 outline-none focus:border-blue-500 dark:text-slate-200"
             />
             {searchQuery && (
               <button
@@ -492,7 +655,7 @@ export default function BoardPage() {
           <select
             value={filterRequester}
             onChange={(e) => setFilterRequester(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            className="rounded-lg border border-[var(--g-line)] bg-[var(--g-panel)] px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500 dark:text-slate-200"
           >
             <option value="">All requesters</option>
             {requesterOptions.map((name) => (
@@ -505,7 +668,7 @@ export default function BoardPage() {
           <select
             value={filterPriority}
             onChange={(e) => setFilterPriority(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            className="rounded-lg border border-[var(--g-line)] bg-[var(--g-panel)] px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500 dark:text-slate-200"
           >
             <option value="">All priorities</option>
             {PRIORITIES.map((p) => (
@@ -520,7 +683,7 @@ export default function BoardPage() {
             className={`rounded-lg border px-3 py-2 text-sm font-medium ${
               sortByDue
                 ? "border-blue-600 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-500/10 dark:text-blue-400"
-                : "border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                : "border-[var(--g-line)] bg-[var(--g-panel)] text-slate-700 dark:text-slate-200"
             }`}
           >
             Sort by due date
@@ -531,12 +694,12 @@ export default function BoardPage() {
           <div className="flex flex-col gap-4 md:flex-row">
             {STATUSES.map((status) => (
               <div key={status} className="flex flex-col gap-3 md:flex-1">
-                <div className="h-4 w-20 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
-                <div className="flex flex-col gap-3 rounded-2xl bg-slate-100/60 p-3 dark:bg-slate-800/60">
+                <div className="h-4 w-20 animate-pulse rounded bg-[var(--g-skeleton)]" />
+                <div className="flex flex-col gap-3 rounded-2xl bg-[var(--g-column)] p-3">
                   {Array.from({ length: 2 }).map((_, i) => (
                     <div
                       key={i}
-                      className="h-24 animate-pulse rounded-xl bg-white dark:bg-slate-800"
+                      className="h-24 animate-pulse rounded-xl bg-[var(--g-panel)]"
                     />
                   ))}
                 </div>
@@ -557,22 +720,44 @@ export default function BoardPage() {
                 : "flex flex-col gap-4 md:min-h-0 md:flex-1 md:flex-row"
             }
           >
-            {columns.map((col) => (
+            {/* Stages take even order slots so the Notes column can claim the odd slot
+                right after the focus stage without being pushed to the end. */}
+            {columns.map((col, colIndex) => (
               <div
                 key={col.status}
-                className={
-                  manyColumns
-                    ? "flex flex-col gap-3 md:h-full md:w-72 md:shrink-0"
-                    : "flex flex-col gap-3 md:h-full md:min-w-0 md:flex-1"
-                }
+                style={{ order: colIndex * 2 }}
+                className={`flex flex-col gap-3 md:h-full ${columnWidthClass(col.status)}`}
               >
-                <div className="flex items-center justify-between px-1">
-                  <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                <div className="group/head flex items-center gap-2 px-1">
+                  {/* A summary column's dot is hollow — only the focus stage gets a filled one. */}
+                  <span
+                    className={`h-2 w-2 shrink-0 rounded-sm ${
+                      col.status === focusStatus
+                        ? stageSwatchClass(col.status)
+                        : "ring-[1.5px] ring-inset ring-slate-300 dark:ring-slate-600"
+                    }`}
+                  />
+                  <h3
+                    className={`font-semibold ${
+                      col.status === focusStatus
+                        ? "text-[15px] text-slate-900 dark:text-white"
+                        : "text-xs font-medium text-slate-400 dark:text-slate-500"
+                    }`}
+                  >
                     {stageLabel(col.status)}
                   </h3>
-                  <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                  <span className="text-[11px] font-medium tabular-nums text-slate-400 dark:text-slate-600">
                     {col.tasks.length}
                   </span>
+                  {col.status !== focusStatus && (
+                    <button
+                      onClick={() => chooseFocusStage(col.status)}
+                      title={`Focus on ${stageLabel(col.status)}`}
+                      className="ml-auto rounded p-1 text-slate-300 opacity-0 hover:bg-[var(--g-hover)] hover:text-slate-600 focus-visible:opacity-100 group-hover/head:opacity-100 dark:text-slate-600 dark:hover:text-slate-300"
+                    >
+                      <Crosshair size={13} />
+                    </button>
+                  )}
                 </div>
 
                 <div
@@ -585,16 +770,22 @@ export default function BoardPage() {
                   }}
                   onDragLeave={() => setDragOverStatus((s) => (s === col.status ? null : s))}
                   onDrop={(e) => handleColumnDrop(col.status, e)}
-                  className={`thin-scrollbar flex flex-col gap-3 rounded-2xl border-t-4 bg-slate-100/60 p-3 transition-colors dark:bg-slate-800/60 md:min-h-0 md:flex-1 md:overflow-y-auto ${stageColorClass(col.status)} ${
+                  // Only the focus stage gets a real surface. The summary columns sit
+                  // straight on the page with no fill, so nothing competes with it.
+                  className={`thin-scrollbar flex flex-col rounded-2xl transition-colors md:min-h-0 md:flex-1 md:overflow-y-auto ${
+                    col.status === focusStatus
+                      ? `gap-2.5 border-t-4 bg-[var(--g-column)] p-3 ${stageColorClass(col.status)}`
+                      : "gap-1.5 p-1"
+                  } ${
                     dragOverStatus === col.status
                       ? "bg-blue-50 ring-2 ring-blue-300 dark:bg-blue-500/10 dark:ring-blue-500/40"
                       : ""
                   }`}
                 >
                   {col.tasks.length === 0 && (
-                    <div className="flex flex-col items-center gap-1.5 py-6 text-center">
-                      <Inbox size={18} className="text-slate-300 dark:text-slate-600" />
-                      <p className="text-xs text-slate-400 dark:text-slate-500">No tasks</p>
+                    <div className="flex flex-col items-center gap-1.5 py-5 text-center">
+                      <Inbox size={16} className="text-slate-300 dark:text-slate-700" />
+                      <p className="text-[11px] text-slate-400 dark:text-slate-600">No tasks</p>
                     </div>
                   )}
                   {col.tasks.map((t) => {
@@ -604,6 +795,19 @@ export default function BoardPage() {
                     const isDragging = draggingId === t.id;
                     const indicator =
                       dropIndicator?.taskId === t.id ? dropIndicator.edge : null;
+                    // Three densities: the focus column shows the task in full, the
+                    // summary columns show a title and whatever is urgent about it, and
+                    // the Done rail shows a single dimmed line.
+                    const isFocusCard = col.status === focusStatus;
+                    const isRailCard = col.status === railStatus;
+                    // Every card carries a coloured edge: red when overdue, otherwise the
+                    // requester's own colour — the same hue as their avatar.
+                    const accentClass = cardEdge({
+                      id: t.id,
+                      requesterName: t.requester_name,
+                      dueDate: t.due_date,
+                      status: t.status,
+                    });
                     return (
                       <div key={t.id} className="contents">
                         {indicator === "above" && (
@@ -642,36 +846,67 @@ export default function BoardPage() {
                             setDropIndicator({ taskId: t.id, edge });
                           }}
                           onDrop={(e) => handleCardDrop(col.status, t, e)}
-                          className={`rounded-xl p-4 transition-all active:cursor-grabbing ${
+                          // White paper is reserved for the focus stage. A task anywhere
+                          // else is a ghost: an outline and quiet text, no fill — otherwise
+                          // a full Done column still out-shouts the work in hand.
+                          // The coloured edge runs down every card. On the focus column
+                          // it's a thick bar on white paper; on the summary columns it's
+                          // the one piece of colour an otherwise unfilled card keeps.
+                          className={`group/card rounded-2xl transition-all active:cursor-grabbing ${
                             isDragging
-                              ? "cursor-grabbing border-2 border-dashed border-slate-300 bg-slate-50 dark:border-slate-600 dark:bg-slate-700/40"
-                              : `cursor-grab shadow-sm ring-1 hover:shadow-md hover:-translate-y-0.5 ${
-                                  overdueFlag ? "bg-white ring-red-300" : cardTint(t.id)
-                                }`
+                              // The gap the card left behind: no fill at all, so it
+                              // reads as a hole in the column on any ground.
+                              ? "cursor-grabbing border-2 border-dashed border-[var(--g-line)] bg-transparent p-3"
+                              : isFocusCard
+                                ? `cursor-grab border-l-[5px] bg-white p-3.5 shadow-sm ring-1 ring-slate-200 hover:-translate-y-0.5 hover:shadow-md hover:ring-slate-300 ${accentClass}`
+                                // Sides are coloured one by one, never with a blanket
+                                // border-slate-200: that also sets border-left-color and
+                                // would race the accent class for the edge.
+                                : `cursor-grab border-y border-r border-l-[4px] px-2.5 py-2 border-y-slate-200 border-r-slate-200 hover:border-y-slate-300 hover:border-r-slate-300 dark:border-y-slate-700/80 dark:border-r-slate-700/80 dark:hover:border-y-slate-600 dark:hover:border-r-slate-600 ${accentClass} ${
+                                    isRailCard ? "border-dashed opacity-60 hover:opacity-100" : ""
+                                  }`
                           }`}
                         >
-                        <div className={isDragging ? "invisible" : ""}>
-                          <div className="mb-2 flex items-start justify-between gap-2">
-                            <div className="flex min-w-0 items-start gap-1.5">
-                              <GripVertical size={14} className="mt-0.5 shrink-0 text-slate-300" />
-                              <p className="text-sm font-medium text-slate-900">{t.title}</p>
-                            </div>
-                            <div className="flex shrink-0 gap-1">
+                        <div
+                          className={`flex flex-col ${isFocusCard ? "gap-2.5" : "gap-1.5"} ${
+                            isDragging ? "invisible" : ""
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            {/* Overdue already shows as a red edge, so the dot is left to
+                                carry the one thing the edge can't: high priority. */}
+                            {!isFocusCard && t.priority === "High" && !overdueFlag && (
+                              <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                            )}
+                            <p
+                              className={`min-w-0 flex-1 leading-snug ${
+                                isFocusCard
+                                  ? "text-[15px] font-medium text-slate-900"
+                                  : "text-[12px] text-slate-600 dark:text-slate-400"
+                              } ${isRailCard ? "truncate" : "line-clamp-2"}`}
+                            >
+                              {t.title}
+                            </p>
+                            {/* Hidden until you reach for the card — on touch there's no
+                                hover, so they stay visible below md. */}
+                            <div className="flex shrink-0 gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover/card:opacity-100 md:group-focus-within/card:opacity-100">
                               <button
                                 onClick={() => setMoveTarget(t)}
-                                title="Move to another column"
-                                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 md:hidden"
+                                title="Move to another stage"
+                                className="rounded p-1 text-slate-400 hover:bg-[var(--g-hover)] hover:text-slate-700 md:hidden"
                               >
                                 <ArrowLeftRight size={13} />
                               </button>
                               <button
                                 onClick={() => setViewTask(t)}
+                                title="Open task"
                                 className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                               >
                                 <CircleAlert size={13} />
                               </button>
                               <button
                                 onClick={() => handleDelete(t)}
+                                title="Delete task"
                                 className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
                               >
                                 <Trash2 size={13} />
@@ -679,69 +914,91 @@ export default function BoardPage() {
                             </div>
                           </div>
 
-                          <div className="mb-2.5 border-t border-slate-900/10" />
+                          {/* Only the focus column spends space on the details — that's the
+                              whole point of it being the wide one. */}
+                          {isFocusCard &&
+                            (t.notes_type === "steps" && steps.length > 0 ? (
+                              <ul className="flex flex-col gap-1">
+                                {steps.slice(0, 4).map((s, i) => (
+                                  <li
+                                    key={i}
+                                    className="flex items-start gap-2 text-xs text-slate-500"
+                                  >
+                                    <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-slate-300" />
+                                    <span className="line-clamp-1">{s}</span>
+                                  </li>
+                                ))}
+                                {steps.length > 4 && (
+                                  <li className="pl-3.5 text-xs text-slate-400">
+                                    +{steps.length - 4} more
+                                  </li>
+                                )}
+                              </ul>
+                            ) : (
+                              t.description && (
+                                <p className="line-clamp-3 text-xs leading-relaxed text-slate-500">
+                                  {t.description}
+                                </p>
+                              )
+                            ))}
 
-                          {t.notes_type === "steps" && steps.length > 0 ? (
-                            <ul className="mb-3 flex flex-col gap-0.5">
-                              {steps.slice(0, 3).map((s, i) => (
-                                <li
-                                  key={i}
-                                  className="flex items-start gap-1.5 text-xs text-slate-500"
-                                >
-                                  <span className="shrink-0 font-medium text-slate-400">
-                                    {i + 1}.
-                                  </span>
-                                  <span className="line-clamp-1">{s}</span>
-                                </li>
-                              ))}
-                              {steps.length > 3 && (
-                                <li className="pl-4 text-xs text-slate-400">
-                                  +{steps.length - 3} more
-                                </li>
-                              )}
-                            </ul>
-                          ) : (
-                            t.description && (
-                              <p className="mb-3 line-clamp-2 text-xs text-slate-500">
-                                {t.description}
-                              </p>
-                            )
-                          )}
-
-                          <div className="mb-3 flex flex-wrap items-center gap-2">
-                            <span
-                              className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${forceLight(PRIORITY_STYLES[t.priority])}`}
+                          {/* One line of metadata, and only for what the task actually has. */}
+                          {!isRailCard && (
+                            <div
+                              className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 ${
+                                isFocusCard ? "border-t border-slate-100 pt-2.5" : ""
+                              }`}
                             >
-                              {t.priority}
-                            </span>
-                            {t.due_date && (
-                              <span
-                                className={`text-[11px] font-medium ${overdueFlag ? "text-red-600" : "text-slate-500"}`}
-                              >
-                                {overdueFlag ? "Overdue · " : "Due "}
-                                {formatDate(t.due_date)}
-                              </span>
-                            )}
-                            {remaining && (
-                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
-                                {remaining}
-                              </span>
-                            )}
-                          </div>
-
-                          {t.requester_name ? (
-                            <div className="flex items-center gap-1.5">
-                              <div
-                                className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold text-white ${avatarColor(
-                                  t.requester_name
-                                )}`}
-                              >
-                                {initials(t.requester_name)}
-                              </div>
-                              <span className="text-xs text-slate-500">{t.requester_name}</span>
+                              {t.due_date && (
+                                <span
+                                  className={`font-medium tabular-nums ${
+                                    isFocusCard ? "text-[11px]" : "text-[10px]"
+                                  } ${
+                                    overdueFlag
+                                      ? "text-red-600 dark:text-red-400"
+                                      : isFocusCard
+                                        ? "text-slate-500"
+                                        : "text-slate-400 dark:text-slate-500"
+                                  }`}
+                                >
+                                  {overdueFlag
+                                    ? `Overdue · ${formatDate(t.due_date)}`
+                                    : (remaining ?? `Due ${formatDate(t.due_date)}`)}
+                                </span>
+                              )}
+                              {isFocusCard && t.notes_type === "steps" && steps.length > 0 && (
+                                <span className="flex items-center gap-1 text-[11px] font-medium tabular-nums text-slate-500">
+                                  <ListChecks size={12} />
+                                  {steps.length} steps
+                                </span>
+                              )}
+                              {/* The ghost card already carries priority in its dot. */}
+                              {isFocusCard && t.priority === "High" && !overdueFlag && (
+                                <span
+                                  className={`rounded-full border px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide ${forceLight(
+                                    PRIORITY_STYLES.High
+                                  )}`}
+                                >
+                                  High
+                                </span>
+                              )}
+                              {t.requester_name && (
+                                <span className="ml-auto flex items-center gap-1.5">
+                                  <span
+                                    className={`flex items-center justify-center rounded-full font-semibold text-white ${
+                                      isFocusCard ? "h-5 w-5 text-[9px]" : "h-4 w-4 text-[8px] opacity-80"
+                                    } ${avatarColor(t.requester_name)}`}
+                                  >
+                                    {initials(t.requester_name)}
+                                  </span>
+                                  {isFocusCard && (
+                                    <span className="text-[11px] text-slate-500">
+                                      {t.requester_name}
+                                    </span>
+                                  )}
+                                </span>
+                              )}
                             </div>
-                          ) : (
-                            <span className="text-xs italic text-slate-400">No requester</span>
                           )}
                         </div>
                         </div>
@@ -754,13 +1011,107 @@ export default function BoardPage() {
                 </div>
               </div>
             ))}
+
+            {/* The Notes column. Rendered after the stages but ordered next to the focus
+                column, since the two things that matter — what you're doing and what you
+                must remember — belong side by side. */}
+            <div
+              style={{ order: columns.findIndex((c) => c.status === focusStatus) * 2 + 1 }}
+              className={`flex flex-col gap-3 md:h-full ${
+                manyColumns ? "md:w-64 md:shrink-0" : "md:w-60 md:shrink-0"
+              }`}
+            >
+              <div className="flex items-center gap-2 px-1">
+                <span className="h-2 w-2 shrink-0 rounded-sm bg-amber-400" />
+                <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white">Notes</h3>
+                <span className="text-[11px] font-medium tabular-nums text-slate-400 dark:text-slate-600">
+                  {notes.length}
+                </span>
+                {notesTableReady && (
+                  <button
+                    onClick={openNewNote}
+                    title="Add a note"
+                    className="ml-auto rounded p-1 text-slate-400 hover:bg-[var(--g-hover)] hover:text-slate-700 dark:hover:text-slate-200"
+                  >
+                    <Plus size={14} />
+                  </button>
+                )}
+              </div>
+
+              <div className="thin-scrollbar flex flex-col gap-2 rounded-2xl border border-amber-200/70 bg-[#FFFBF0] p-2.5 md:min-h-0 md:flex-1 md:overflow-y-auto dark:border-amber-900/30">
+                {!notesTableReady && (
+                  <p className="px-1 py-4 text-center text-[11px] leading-relaxed text-amber-800/70">
+                    Notes need one more table.
+                    <br />
+                    Run <code className="font-mono">supabase/schema.sql</code> in the Supabase
+                    SQL Editor, then reload.
+                  </p>
+                )}
+                {notesTableReady && notes.length === 0 && (
+                  <button
+                    onClick={openNewNote}
+                    className="rounded-lg border border-dashed border-amber-300/80 px-3 py-6 text-center text-xs text-amber-700/70 hover:bg-amber-100/50"
+                  >
+                    Nothing noted yet.
+                    <br />
+                    Add what you keep forgetting.
+                  </button>
+                )}
+                {sortedNotes.map((n) => (
+                  <div
+                    key={n.id}
+                    className="group/note flex flex-col gap-1 border-b border-amber-200/70 pb-2 last:border-b-0 last:pb-0"
+                  >
+                    <div className="flex items-start gap-1.5">
+                      {n.pinned && (
+                        <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                      )}
+                      <button
+                        onClick={() => openEditNote(n)}
+                        className="min-w-0 flex-1 text-left text-[12px] font-bold leading-snug text-[#332A18] hover:underline"
+                      >
+                        {n.title || "Untitled note"}
+                      </button>
+                      <div className="flex shrink-0 gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover/note:opacity-100">
+                        <button
+                          onClick={() => toggleNotePin(n)}
+                          title={n.pinned ? "Unpin" : "Pin to the top"}
+                          className="rounded p-0.5 text-amber-700/50 hover:bg-amber-100 hover:text-amber-800"
+                        >
+                          {n.pinned ? <PinOff size={11} /> : <Pin size={11} />}
+                        </button>
+                        <button
+                          onClick={() => deleteNote(n)}
+                          title="Delete note"
+                          className="rounded p-0.5 text-amber-700/50 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    </div>
+                    {n.body && (
+                      <p className="whitespace-pre-wrap text-[11px] leading-relaxed text-[#6E6046]">
+                        {n.body}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         )}
       </div>
 
       {draggingTask && dragPos && (
         <div
-          className={`pointer-events-none fixed z-50 w-64 -rotate-2 rounded-xl p-4 opacity-95 shadow-xl ring-1 ${cardTint(draggingTask.id)}`}
+          className={`pointer-events-none fixed z-50 w-64 -rotate-2 rounded-2xl border-l-[5px] bg-white p-4 opacity-95 shadow-xl ring-1 ring-slate-300 ${cardEdge(
+            {
+              id: draggingTask.id,
+              requesterName: draggingTask.requester_name,
+              dueDate: draggingTask.due_date,
+              status: draggingTask.status,
+            }
+          )}`}
           style={{
             left: dragPos.x - dragGrabOffset.current.x,
             top: dragPos.y - dragGrabOffset.current.y,
@@ -775,14 +1126,73 @@ export default function BoardPage() {
         </div>
       )}
 
+      {noteDraft && (
+        <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl border border-amber-200/70 bg-[#FFFBF0] p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-[#332A18]">
+                {noteDraft === "new" ? "New note" : "Edit note"}
+              </h3>
+              <button
+                onClick={() => setNoteDraft(null)}
+                className="rounded-lg p-1 text-amber-700/50 hover:bg-amber-100 hover:text-amber-800"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-3">
+              <input
+                autoFocus
+                value={noteForm.title}
+                onChange={(e) => setNoteForm({ ...noteForm, title: e.target.value })}
+                placeholder="Site entry rules"
+                className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm font-semibold text-[#332A18] outline-none placeholder:font-normal placeholder:text-amber-700/35 focus:border-amber-400"
+              />
+              <textarea
+                value={noteForm.body}
+                onChange={(e) => setNoteForm({ ...noteForm, body: e.target.value })}
+                rows={5}
+                placeholder="Entry at 8:00 AM sharp, gate B. Zain closes the gate at 8:30."
+                className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm leading-relaxed text-[#4A3F28] outline-none placeholder:text-amber-700/35 focus:border-amber-400"
+              />
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              {noteDraft !== "new" && (
+                <button
+                  onClick={() => deleteNote(noteDraft)}
+                  className="mr-auto rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
+                >
+                  Delete
+                </button>
+              )}
+              <button
+                onClick={() => setNoteDraft(null)}
+                className="rounded-lg px-4 py-2 text-sm font-medium text-amber-800/70 hover:bg-amber-100"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={saveNote}
+                disabled={savingNote || (!noteForm.title.trim() && !noteForm.body.trim())}
+                className="rounded-lg bg-[#332A18] px-4 py-2 text-sm font-medium text-[#FFFBF0] hover:bg-[#4A3F28] disabled:opacity-40"
+              >
+                {savingNote ? "Saving..." : "Save note"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {moveTarget && (
         <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-800">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-[var(--g-panel)] p-6 shadow-xl">
             <div className="mb-1 flex items-center justify-between">
               <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Move task</h3>
               <button
                 onClick={() => setMoveTarget(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
+                className="rounded-lg p-1 text-slate-400 hover:bg-[var(--g-hover)]"
               >
                 <X size={18} />
               </button>
@@ -801,7 +1211,7 @@ export default function BoardPage() {
                     className={`flex items-center justify-between rounded-lg border px-4 py-3 text-sm font-medium ${
                       isCurrent
                         ? "cursor-default border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-500/40 dark:bg-blue-500/10 dark:text-blue-400"
-                        : "border-slate-200 text-slate-700 hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:text-slate-200 dark:hover:border-blue-500/40 dark:hover:bg-blue-500/10"
+                        : "border-[var(--g-line)] text-slate-700 hover:border-blue-300 hover:bg-blue-50 dark:text-slate-200 dark:hover:border-blue-500/40 dark:hover:bg-blue-500/10"
                     }`}
                   >
                     {stageLabel(status)}
@@ -816,14 +1226,14 @@ export default function BoardPage() {
 
       {viewTask && (
         <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="animate-modal-in w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-800">
+          <div className="animate-modal-in w-full max-w-md rounded-2xl bg-[var(--g-panel)] p-6 shadow-xl">
             <div className="mb-4 flex items-start justify-between gap-2">
               <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
                 {viewTask.title}
               </h3>
               <button
                 onClick={() => setViewTask(null)}
-                className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
+                className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-[var(--g-hover)]"
               >
                 <X size={18} />
               </button>
@@ -836,7 +1246,7 @@ export default function BoardPage() {
                 >
                   {viewTask.priority}
                 </span>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 bg-[var(--g-field)] dark:text-slate-300">
                   {stageLabel(viewTask.status)}
                 </span>
                 {viewTask.due_date && (
@@ -893,7 +1303,7 @@ export default function BoardPage() {
             <div className="mt-6 flex justify-end gap-2">
               <button
                 onClick={() => setViewTask(null)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-[var(--g-hover)] dark:text-slate-300"
               >
                 Close
               </button>
@@ -915,14 +1325,14 @@ export default function BoardPage() {
 
       {modalTask && (
         <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="animate-modal-in w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-800">
+          <div className="animate-modal-in w-full max-w-md rounded-2xl bg-[var(--g-panel)] p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
                 {modalTask === "new" ? "Add Task" : "Edit Task"}
               </h3>
               <button
                 onClick={() => setModalTask(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
+                className="rounded-lg p-1 text-slate-400 hover:bg-[var(--g-hover)]"
               >
                 <X size={18} />
               </button>
@@ -947,7 +1357,7 @@ export default function BoardPage() {
                   <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                     Details (optional)
                   </label>
-                  <div className="flex gap-0.5 rounded-lg border border-slate-300 p-0.5 dark:border-slate-600">
+                  <div className="flex gap-0.5 rounded-lg border border-[var(--g-line)] p-0.5">
                     <button
                       type="button"
                       onClick={() => setNotesType("note")}
@@ -1083,7 +1493,7 @@ export default function BoardPage() {
             <div className="mt-6 flex justify-end gap-2">
               <button
                 onClick={() => setModalTask(null)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-[var(--g-hover)] dark:text-slate-300"
               >
                 Cancel
               </button>
@@ -1101,7 +1511,7 @@ export default function BoardPage() {
 
       {deleteBoardConfirm && board && (
         <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-800">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-[var(--g-panel)] p-6 shadow-xl">
             <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Delete board?</h3>
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
               Are you sure you want to delete{" "}
@@ -1114,7 +1524,7 @@ export default function BoardPage() {
             <div className="mt-6 flex justify-end gap-2">
               <button
                 onClick={() => setDeleteBoardConfirm(false)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-[var(--g-hover)] dark:text-slate-300"
               >
                 Cancel
               </button>
@@ -1131,7 +1541,7 @@ export default function BoardPage() {
 
       {deleteTarget && (
         <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-800">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-[var(--g-panel)] p-6 shadow-xl">
             <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Delete task?</h3>
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
               Are you sure you want to delete{" "}
@@ -1144,7 +1554,7 @@ export default function BoardPage() {
               <button
                 onClick={() => setDeleteTarget(null)}
                 disabled={deleting}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-60 dark:text-slate-300 dark:hover:bg-slate-700"
+                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-[var(--g-hover)] disabled:opacity-60 dark:text-slate-300"
               >
                 Cancel
               </button>

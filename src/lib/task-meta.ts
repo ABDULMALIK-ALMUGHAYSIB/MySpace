@@ -88,38 +88,41 @@ export function forceLight(className: string) {
     .join(" ");
 }
 
-const AVATAR_COLORS = [
-  "bg-blue-500",
-  "bg-purple-500",
-  "bg-pink-500",
-  "bg-orange-500",
-  "bg-teal-500",
-  "bg-indigo-500",
-  "bg-rose-500",
-  "bg-cyan-600",
+// One palette, two uses: a person's avatar and the coloured edge of their cards are the
+// same hue, so the stripe down a card's left side tells you whose request it is before
+// you read a word. Kept as pairs rather than two arrays so they can't drift apart.
+const PERSON_COLORS = [
+  { avatar: "bg-blue-500", edge: "border-l-blue-500" },
+  { avatar: "bg-purple-500", edge: "border-l-purple-500" },
+  { avatar: "bg-pink-500", edge: "border-l-pink-500" },
+  { avatar: "bg-orange-500", edge: "border-l-orange-500" },
+  { avatar: "bg-teal-500", edge: "border-l-teal-500" },
+  { avatar: "bg-indigo-500", edge: "border-l-indigo-500" },
+  { avatar: "bg-rose-500", edge: "border-l-rose-500" },
+  { avatar: "bg-cyan-600", edge: "border-l-cyan-600" },
 ];
 
-export function avatarColor(seed: string) {
+function paletteIndex(seed: string) {
   let hash = 0;
   for (let i = 0; i < seed.length; i++) hash = seed.charCodeAt(i) + ((hash << 5) - hash);
-  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+  return Math.abs(hash) % PERSON_COLORS.length;
 }
 
-// Intentionally no dark: variants — these stay on their light pastel tint even when
-// the app is in dark mode, so any text on top of them must be forced light too.
-const CARD_TINTS = [
-  "bg-blue-50 ring-blue-100 hover:ring-blue-300",
-  "bg-purple-50 ring-purple-100 hover:ring-purple-300",
-  "bg-pink-50 ring-pink-100 hover:ring-pink-300",
-  "bg-amber-50 ring-amber-100 hover:ring-amber-300",
-  "bg-teal-50 ring-teal-100 hover:ring-teal-300",
-  "bg-indigo-50 ring-indigo-100 hover:ring-indigo-300",
-];
+export function avatarColor(seed: string) {
+  return PERSON_COLORS[paletteIndex(seed)].avatar;
+}
 
-export function cardTint(seed: string) {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) hash = seed.charCodeAt(i) + ((hash << 5) - hash);
-  return CARD_TINTS[Math.abs(hash) % CARD_TINTS.length];
+// Every card gets a coloured edge. Overdue wins outright — that one has to stay
+// unambiguous — and everything else is coloured by its requester, falling back to the
+// task's own id so a card with no requester still gets a stable colour instead of grey.
+export function cardEdge(opts: {
+  id: string;
+  requesterName: string | null;
+  dueDate: string | null;
+  status: string;
+}) {
+  if (isOverdue(opts.dueDate, opts.status)) return "border-l-red-500";
+  return PERSON_COLORS[paletteIndex(opts.requesterName || opts.id)].edge;
 }
 
 export function initials(name: string) {

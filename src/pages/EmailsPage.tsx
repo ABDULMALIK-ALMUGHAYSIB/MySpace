@@ -4,7 +4,6 @@ import { Mail, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/context/AuthProvider";
-import { cardTint } from "@/lib/task-meta";
 import type { Email } from "@/lib/types";
 
 function extractText(blocks: unknown): string {
@@ -116,11 +115,11 @@ export default function EmailsPage() {
       {loading ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="h-32 animate-pulse rounded-2xl bg-white shadow-sm dark:bg-slate-800" />
+            <div key={i} className="h-32 animate-pulse rounded-2xl bg-[var(--g-panel)] shadow-sm" />
           ))}
         </div>
       ) : emails.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-2xl bg-white py-16 text-center shadow-sm dark:bg-slate-800">
+        <div className="flex flex-col items-center gap-2 rounded-2xl bg-[var(--g-panel)] py-16 text-center shadow-sm">
           <Mail size={28} className="text-slate-300 dark:text-slate-600" />
           <p className="text-sm text-slate-400 dark:text-slate-500">
             No emails yet. Start your first one.
@@ -134,7 +133,7 @@ export default function EmailsPage() {
               <div
                 key={email.id}
                 onClick={() => navigate(`/emails/${email.id}`)}
-                className={`group relative flex cursor-pointer flex-col gap-2 rounded-2xl p-5 ring-1 transition-all hover:-translate-y-0.5 ${cardTint(email.id)}`}
+                className="group relative flex cursor-pointer flex-col gap-2 rounded-2xl bg-white p-5 ring-1 ring-slate-200 transition-all hover:-translate-y-0.5 hover:ring-slate-300"
               >
                 <button
                   onClick={(e) => {
@@ -163,7 +162,7 @@ export default function EmailsPage() {
 
       {deleteTarget && (
         <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-800">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-[var(--g-panel)] p-6 shadow-xl">
             <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Delete email?</h3>
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
               Are you sure you want to delete{" "}
@@ -176,7 +175,7 @@ export default function EmailsPage() {
               <button
                 onClick={() => setDeleteTarget(null)}
                 disabled={deleting}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-60 dark:text-slate-300 dark:hover:bg-slate-700"
+                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-[var(--g-hover)] disabled:opacity-60 dark:text-slate-300"
               >
                 Cancel
               </button>

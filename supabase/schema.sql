@@ -294,3 +294,54 @@ create policy "Users can delete their own email images"
     bucket_id = 'email-images'
     and auth.uid()::text = (storage.foldername(name))[1]
   );
+
+-- ---------------------------------------------------------------------------
+-- Board notes: the short reminders pinned beside a board's In Progress column.
+--
+-- Deliberately NOT the `notes` table. That one holds BlockNote documents opened
+-- in a full editor; these are two-line stickies read at a glance in a column.
+-- Keeping them apart means the Notes page and everything already in it are
+-- untouched by this feature.
+-- ---------------------------------------------------------------------------
+create table if not exists public.board_notes (
+  id uuid primary key default gen_random_uuid(),
+  title text not null default '',
+  body text not null default '',
+  -- Pinned notes sort above the rest within a board.
+  pinned boolean not null default false,
+  position double precision not null default 1000,
+  board_id uuid not null references public.boards (id) on delete cascade,
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists board_notes_board_id_idx on public.board_notes (board_id);
+
+alter table public.board_notes enable row level security;
+
+drop policy if exists "Users can view their own board notes" on public.board_notes;
+create policy "Users can view their own board notes"
+  on public.board_notes for select
+  using (auth.uid() = user_id);
+
+drop policy if exists "Users can insert their own board notes" on public.board_notes;
+create policy "Users can insert their own board notes"
+  on public.board_notes for insert
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users can update their own board notes" on public.board_notes;
+create policy "Users can update their own board notes"
+  on public.board_notes for update
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users can delete their own board notes" on public.board_notes;
+create policy "Users can delete their own board notes"
+  on public.board_notes for delete
+  using (auth.uid() = user_id);
+
+drop trigger if exists board_notes_set_updated_at on public.board_notes;
+create trigger board_notes_set_updated_at
+  before update on public.board_notes
+  for each row execute function public.set_updated_at();
