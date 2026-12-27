@@ -179,6 +179,7 @@ export default function BoardPage() {
   const [noteDraft, setNoteDraft] = useState<BoardNote | "new" | null>(null);
   const [noteForm, setNoteForm] = useState({ title: "", body: "", color: DEFAULT_STICKY_COLOR });
   const [savingNote, setSavingNote] = useState(false);
+  const [deleteNoteTarget, setDeleteNoteTarget] = useState<BoardNote | null>(null);
   const [stampingId, setStampingId] = useState<string | null>(null);
   const [confetti, setConfetti] = useState<ConfettiPiece[]>([]);
   const stampTimer = useRef<number | null>(null);
@@ -350,8 +351,11 @@ export default function BoardPage() {
     await supabase.from("board_notes").update({ pinned: !n.pinned }).eq("id", n.id);
   }
 
-  async function deleteNote(n: BoardNote) {
+  async function confirmDeleteNote() {
+    const n = deleteNoteTarget;
+    if (!n) return;
     setNotes((prev) => prev.filter((x) => x.id !== n.id));
+    setDeleteNoteTarget(null);
     setNoteDraft(null);
     const { error } = await supabase.from("board_notes").delete().eq("id", n.id);
     if (error) {
@@ -1186,7 +1190,7 @@ export default function BoardPage() {
                           {n.pinned ? <PinOff size={11} /> : <Pin size={11} />}
                         </button>
                         <button
-                          onClick={() => deleteNote(n)}
+                          onClick={() => setDeleteNoteTarget(n)}
                           title="Delete note"
                           className="rounded p-0.5 text-slate-500 hover:bg-red-500/15 hover:text-red-700"
                         >
@@ -1293,7 +1297,7 @@ export default function BoardPage() {
             <div className="mt-5 flex items-center justify-end gap-2">
               {noteDraft !== "new" && (
                 <button
-                  onClick={() => deleteNote(noteDraft)}
+                  onClick={() => setDeleteNoteTarget(noteDraft)}
                   className="mr-auto rounded-lg px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-500/15"
                 >
                   Delete
@@ -1716,6 +1720,37 @@ export default function BoardPage() {
               </button>
               <button
                 onClick={confirmDeleteBoard}
+                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sits above the edit dialog (z-60) because one of the two ways to reach it is
+          the Delete button inside that dialog. */}
+      {deleteNoteTarget && (
+        <div className="animate-overlay-in fixed inset-0 z-[60] flex items-center justify-center bg-black/50 px-4">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-[var(--g-panel)] p-6 shadow-xl">
+            <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Delete note?</h3>
+            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+              Are you sure you want to delete{" "}
+              <span className="font-medium text-slate-700 dark:text-slate-300">
+                "{deleteNoteTarget.title || "Untitled note"}"
+              </span>
+              ? This can&apos;t be undone.
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                onClick={() => setDeleteNoteTarget(null)}
+                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-[var(--g-hover)] dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmDeleteNote}
                 className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
               >
                 Delete
