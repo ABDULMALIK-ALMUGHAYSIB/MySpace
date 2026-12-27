@@ -141,6 +141,60 @@ body {
   }
 }
 
+/* Finishing a task stamps DONE across its card before the card moves to the Done
+   stage. The move is delayed by exactly STAMP_MS in BoardPage so the stamp lands
+   on a card that is still there to be stamped. */
+@keyframes stamp-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(-14deg) scale(2.4);
+  }
+  22% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(-14deg) scale(1);
+  }
+  72% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(-14deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(-14deg) scale(1.08);
+  }
+}
+
+@keyframes stamp-hit {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+
+.animate-stamp-in {
+  animation: stamp-in 850ms cubic-bezier(0.2, 1.4, 0.4, 1) forwards;
+}
+
+/* Starts as the stamp lands (22% of 850ms), not on click. */
+.animate-stamp-hit {
+  animation: stamp-hit 180ms ease-in-out 2 190ms;
+}
+
+/* The task still completes — it just completes quietly. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-stamp-in,
+  .animate-stamp-hit,
+  .animate-overlay-in,
+  .animate-modal-in {
+    animation: none;
+  }
+}
+
 .animate-overlay-in {
   animation: overlay-in 150ms ease-out;
 }

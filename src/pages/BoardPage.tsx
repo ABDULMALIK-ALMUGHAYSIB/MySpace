@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeftRight,
   Check,
+  CheckCircle2,
   CircleAlert,
   Crosshair,
   Inbox,
@@ -55,6 +56,10 @@ BLANK_DRAG_IMAGE.src =
 // working in is the one your eye lands on. Which stage that is lives in localStorage per
 // board rather than in the database: it's a per-device viewing preference, not board data.
 const FOCUS_STAGE_KEY = "myspace:focus-stage";
+
+// How long the DONE stamp plays before the task actually moves. Must match the
+// stamp-in animation in index.css, or the card jumps away mid-stamp.
+const STAMP_MS = 850;
 
 function readFocusStage(boardId: string | undefined): StatusValue | null {
   if (!boardId) return null;
@@ -132,6 +137,8 @@ export default function BoardPage() {
   const [noteDraft, setNoteDraft] = useState<BoardNote | "new" | null>(null);
   const [noteForm, setNoteForm] = useState({ title: "", body: "" });
   const [savingNote, setSavingNote] = useState(false);
+  const [stampingId, setStampingId] = useState<string | null>(null);
+  const stampTimer = useRef<number | null>(null);
   const dragGrabOffset = useRef({ x: 24, y: 16 });
   const dragPosRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -453,6 +460,36 @@ export default function BoardPage() {
       .sort((a, b) => a.position - b.position);
   }
 
+  // Leaving the board mid-stamp would otherwise fire the move against a page that
+  // has already unmounted.
+  useEffect(() => {
+    return () => {
+      if (stampTimer.current) window.clearTimeout(stampTimer.current);
+    };
+  }, []);
+
+  function completeTask(t: Task, doneStatus: StatusValue) {
+    if (stampingId) return;
+    setStampingId(t.id);
+
+    const from = { status: t.status, position: t.position };
+    stampTimer.current = window.setTimeout(() => {
+      const columnTasks = getTargetColumnTasks(doneStatus, t.id);
+      const position = columnTasks.length
+        ? columnTasks[columnTasks.length - 1].position + 1000
+        : 1000;
+      moveTask(t.id, doneStatus, position);
+      setStampingId(null);
+      stampTimer.current = null;
+      toast.success(`"${t.title}" done`, {
+        action: {
+          label: "Undo",
+          onClick: () => moveTask(t.id, from.status, from.position),
+        },
+      });
+    }, STAMP_MS);
+  }
+
   function handleQuickMove(status: StatusValue) {
     if (!moveTarget || status === moveTarget.status) return;
     const columnTasks = getTargetColumnTasks(status, moveTarget.id);
@@ -551,6 +588,10 @@ export default function BoardPage() {
   // The built-in "Done" stage shrinks further than the other summary columns — it's
   // there for reassurance, not for reading.
   const railStatus = stages.includes("Done") && focusStatus !== "Done" ? "Done" : null;
+
+  // Where "Mark done" sends a task. Boards that renamed or dropped the built-in Done
+  // stage fall back to their last stage, which is what a final stage means anyway.
+  const doneStatus = stages.includes("Done") ? "Done" : (stages[stages.length - 1] ?? null);
 
   function columnWidthClass(status: StatusValue) {
     const isFocus = status === focusStatus;
@@ -808,6 +849,8 @@ export default function BoardPage() {
                       dueDate: t.due_date,
                       status: t.status,
                     });
+                    const isStamping = stampingId === t.id;
+                    const canComplete = isFocusCard && doneStatus !== null && t.status !== doneStatus;
                     return (
                       <div key={t.id} className="contents">
                         {indicator === "above" && (
@@ -852,7 +895,9 @@ export default function BoardPage() {
                           // The coloured edge runs down every card. On the focus column
                           // it's a thick bar on white paper; on the summary columns it's
                           // the one piece of colour an otherwise unfilled card keeps.
-                          className={`group/card rounded-2xl transition-all active:cursor-grabbing ${
+                          className={`group/card relative rounded-2xl transition-all active:cursor-grabbing ${
+                            isStamping ? "animate-stamp-hit saturate-[.7]" : ""
+                          } ${
                             isDragging
                               // The gap the card left behind: no fill at all, so it
                               // reads as a hole in the column on any ground.
@@ -867,6 +912,14 @@ export default function BoardPage() {
                                   }`
                           }`}
                         >
+                        {isStamping && (
+                          <span
+                            aria-hidden
+                            className="animate-stamp-in pointer-events-none absolute left-1/2 top-1/2 z-10 rounded-lg border-[3px] border-emerald-500 px-4 py-1 font-mono text-lg font-semibold tracking-[0.14em] text-emerald-500"
+                          >
+                            DONE
+                          </span>
+                        )}
                         <div
                           className={`flex flex-col ${isFocusCard ? "gap-2.5" : "gap-1.5"} ${
                             isDragging ? "invisible" : ""
@@ -891,6 +944,18 @@ export default function BoardPage() {
                             >
                               {t.title}
                             </p>
+                            {/* Marking done is the main thing you do to a card in the focus
+                                column, so unlike the others it isn't hidden behind hover. */}
+                            {canComplete && (
+                              <button
+                                onClick={() => completeTask(t, doneStatus)}
+                                disabled={!!stampingId}
+                                title="Mark done"
+                                className="shrink-0 rounded-full p-1 text-slate-300 transition-colors hover:bg-emerald-50 hover:text-emerald-600 disabled:opacity-40"
+                              >
+                                <CheckCircle2 size={17} />
+                              </button>
+                            )}
                             {/* Hidden until you reach for the card — on touch there's no
                                 hover, so they stay visible below md. */}
                             <div className="flex shrink-0 gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover/card:opacity-100 md:group-focus-within/card:opacity-100">
@@ -1250,7 +1315,12 @@ export default function BoardPage() {
                 >
                   {viewTask.priority}
                 </span>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 bg-[var(--g-field)] dark:text-slate-300">
+                {/* The stage chip carries the stage's own colour as a dot, so it reads as
+                    "which column" rather than as a second, washed-out priority badge. */}
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--g-line)] px-2.5 py-0.5 text-xs font-medium text-slate-700 dark:text-slate-200">
+                  <span
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${stageSwatchClass(viewTask.status)}`}
+                  />
                   {stageLabel(viewTask.status)}
                 </span>
                 {viewTask.due_date && (
