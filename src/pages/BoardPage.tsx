@@ -58,8 +58,46 @@ BLANK_DRAG_IMAGE.src =
 const FOCUS_STAGE_KEY = "myspace:focus-stage";
 
 // How long the DONE stamp plays before the task actually moves. Must match the
-// stamp-in animation in index.css, or the card jumps away mid-stamp.
-const STAMP_MS = 850;
+// stamp-in animation in index.css, or the dialog closes mid-stamp.
+const STAMP_MS = 1100;
+
+const CONFETTI_COLORS = [
+  "#10b981",
+  "#f59e0b",
+  "#4f46e5",
+  "#ec4899",
+  "#06b6d4",
+  "#f43f5e",
+  "#a855f7",
+];
+
+type ConfettiPiece = {
+  dx: string;
+  dy: string;
+  rot: string;
+  dur: string;
+  del: string;
+  color: string;
+  round: boolean;
+};
+
+// Pieces are thrown evenly around the circle and then jittered, so a burst always
+// looks balanced instead of occasionally clumping to one side.
+function makeConfetti(count = 28): ConfettiPiece[] {
+  return Array.from({ length: count }, (_, i) => {
+    const angle = (Math.PI * 2 * i) / count + Math.random() * 0.5;
+    const distance = 110 + Math.random() * 150;
+    return {
+      dx: `${Math.cos(angle) * distance}px`,
+      dy: `${Math.sin(angle) * distance + 60}px`,
+      rot: `${Math.round(Math.random() * 720 - 360)}deg`,
+      dur: `${(0.8 + Math.random() * 0.5).toFixed(2)}s`,
+      del: `${(Math.random() * 0.08).toFixed(3)}s`,
+      color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+      round: Math.random() > 0.5,
+    };
+  });
+}
 
 function readFocusStage(boardId: string | undefined): StatusValue | null {
   if (!boardId) return null;
@@ -138,6 +176,7 @@ export default function BoardPage() {
   const [noteForm, setNoteForm] = useState({ title: "", body: "" });
   const [savingNote, setSavingNote] = useState(false);
   const [stampingId, setStampingId] = useState<string | null>(null);
+  const [confetti, setConfetti] = useState<ConfettiPiece[]>([]);
   const stampTimer = useRef<number | null>(null);
   const dragGrabOffset = useRef({ x: 24, y: 16 });
   const dragPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -468,8 +507,12 @@ export default function BoardPage() {
     };
   }, []);
 
+  // Stamps and throws confetti across the open task dialog, then moves the task and
+  // closes. Living in the dialog rather than on the card is deliberate: finishing a
+  // task should take a deliberate open-then-confirm, not one stray click on the board.
   function completeTask(t: Task, doneStatus: StatusValue) {
     if (stampingId) return;
+    setConfetti(makeConfetti());
     setStampingId(t.id);
 
     const from = { status: t.status, position: t.position };
@@ -480,6 +523,8 @@ export default function BoardPage() {
         : 1000;
       moveTask(t.id, doneStatus, position);
       setStampingId(null);
+      setConfetti([]);
+      setViewTask(null);
       stampTimer.current = null;
       toast.success(`"${t.title}" done`, {
         action: {
@@ -849,8 +894,6 @@ export default function BoardPage() {
                       dueDate: t.due_date,
                       status: t.status,
                     });
-                    const isStamping = stampingId === t.id;
-                    const canComplete = isFocusCard && doneStatus !== null && t.status !== doneStatus;
                     return (
                       <div key={t.id} className="contents">
                         {indicator === "above" && (
@@ -895,9 +938,7 @@ export default function BoardPage() {
                           // The coloured edge runs down every card. On the focus column
                           // it's a thick bar on white paper; on the summary columns it's
                           // the one piece of colour an otherwise unfilled card keeps.
-                          className={`group/card relative rounded-2xl transition-all active:cursor-grabbing ${
-                            isStamping ? "animate-stamp-hit saturate-[.7]" : ""
-                          } ${
+                          className={`group/card rounded-2xl transition-all active:cursor-grabbing ${
                             isDragging
                               // The gap the card left behind: no fill at all, so it
                               // reads as a hole in the column on any ground.
@@ -912,14 +953,6 @@ export default function BoardPage() {
                                   }`
                           }`}
                         >
-                        {isStamping && (
-                          <span
-                            aria-hidden
-                            className="animate-stamp-in pointer-events-none absolute left-1/2 top-1/2 z-10 rounded-lg border-[3px] border-emerald-500 px-4 py-1 font-mono text-lg font-semibold tracking-[0.14em] text-emerald-500"
-                          >
-                            DONE
-                          </span>
-                        )}
                         <div
                           className={`flex flex-col ${isFocusCard ? "gap-2.5" : "gap-1.5"} ${
                             isDragging ? "invisible" : ""
@@ -944,18 +977,6 @@ export default function BoardPage() {
                             >
                               {t.title}
                             </p>
-                            {/* Marking done is the main thing you do to a card in the focus
-                                column, so unlike the others it isn't hidden behind hover. */}
-                            {canComplete && (
-                              <button
-                                onClick={() => completeTask(t, doneStatus)}
-                                disabled={!!stampingId}
-                                title="Mark done"
-                                className="shrink-0 rounded-full p-1 text-slate-300 transition-colors hover:bg-emerald-50 hover:text-emerald-600 disabled:opacity-40"
-                              >
-                                <CheckCircle2 size={17} />
-                              </button>
-                            )}
                             {/* Hidden until you reach for the card — on touch there's no
                                 hover, so they stay visible below md. */}
                             <div className="flex shrink-0 gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover/card:opacity-100 md:group-focus-within/card:opacity-100">
@@ -1295,7 +1316,43 @@ export default function BoardPage() {
 
       {viewTask && (
         <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="animate-modal-in w-full max-w-md rounded-2xl bg-[var(--g-panel)] p-6 shadow-xl">
+          <div
+            className={`animate-modal-in relative w-full max-w-md rounded-2xl bg-[var(--g-panel)] p-6 shadow-xl ${
+              stampingId === viewTask.id ? "animate-stamp-hit" : ""
+            }`}
+          >
+            {stampingId === viewTask.id && (
+              <>
+                <span
+                  aria-hidden
+                  className="animate-stamp-in pointer-events-none absolute left-1/2 top-1/2 z-20 rounded-xl border-4 border-emerald-500 px-7 py-2 font-mono text-4xl font-bold tracking-[0.16em] text-emerald-500"
+                >
+                  DONE
+                </span>
+                {/* Thrown from the dialog's centre and allowed to fly past its edges —
+                    no overflow clipping on the panel. */}
+                <span aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 z-20">
+                  {confetti.map((p, i) => (
+                    <span
+                      key={i}
+                      className={`animate-confetti absolute block h-3 w-2 ${
+                        p.round ? "rounded-full" : "rounded-sm"
+                      }`}
+                      style={
+                        {
+                          background: p.color,
+                          "--dx": p.dx,
+                          "--dy": p.dy,
+                          "--rot": p.rot,
+                          "--dur": p.dur,
+                          "--del": p.del,
+                        } as React.CSSProperties
+                      }
+                    />
+                  ))}
+                </span>
+              </>
+            )}
             <div className="mb-4 flex items-start justify-between gap-2">
               <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
                 {viewTask.title}
@@ -1374,7 +1431,20 @@ export default function BoardPage() {
               )}
             </div>
 
-            <div className="mt-6 flex justify-end gap-2">
+            {/* Finishing lives here and nowhere else, full width above the other two,
+                so it takes opening the task first — no stray click can complete it. */}
+            {doneStatus !== null && viewTask.status !== doneStatus && (
+              <button
+                onClick={() => completeTask(viewTask, doneStatus)}
+                disabled={!!stampingId}
+                className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-bold text-emerald-950 transition-all hover:bg-emerald-400 active:scale-[.98] disabled:opacity-60"
+              >
+                <CheckCircle2 size={18} />
+                {stampingId === viewTask.id ? "Done!" : "Mark done"}
+              </button>
+            )}
+
+            <div className="mt-3 flex justify-end gap-2">
               <button
                 onClick={() => setViewTask(null)}
                 className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-[var(--g-hover)] dark:text-slate-300"
