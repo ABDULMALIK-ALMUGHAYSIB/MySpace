@@ -859,10 +859,10 @@ export default function BoardPage() {
                               ? "cursor-grabbing border-2 border-dashed border-[var(--g-line)] bg-transparent p-3"
                               : isFocusCard
                                 ? `cursor-grab border-l-[5px] bg-white p-3.5 shadow-sm ring-1 ring-slate-200 hover:-translate-y-0.5 hover:shadow-md hover:ring-slate-300 ${accentClass}`
-                                // Sides are coloured one by one, never with a blanket
-                                // border-slate-200: that also sets border-left-color and
-                                // would race the accent class for the edge.
-                                : `cursor-grab border-y border-r border-l-[4px] px-2.5 py-2 border-y-slate-200 border-r-slate-200 hover:border-y-slate-300 hover:border-r-slate-300 dark:border-y-slate-700/80 dark:border-r-slate-700/80 dark:hover:border-y-slate-600 dark:hover:border-r-slate-600 ${accentClass} ${
+                                // No coloured edge out here on purpose: a wall of stripes
+                                // down the quiet columns is exactly the noise the focus
+                                // column is meant to cut through. Urgency rides the dot.
+                                : `cursor-grab border border-slate-200 px-2.5 py-2 hover:border-slate-300 dark:border-slate-700/80 dark:hover:border-slate-600 ${
                                     isRailCard ? "border-dashed opacity-60 hover:opacity-100" : ""
                                   }`
                           }`}
@@ -873,10 +873,14 @@ export default function BoardPage() {
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
-                            {/* Overdue already shows as a red edge, so the dot is left to
-                                carry the one thing the edge can't: high priority. */}
-                            {!isFocusCard && t.priority === "High" && !overdueFlag && (
-                              <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                            {/* Out here the dot is the only colour on the card, so it has to
+                                carry both signals — nothing else marks an overdue task. */}
+                            {!isFocusCard && (overdueFlag || t.priority === "High") && (
+                              <span
+                                className={`mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full ${
+                                  overdueFlag ? "bg-red-500" : "bg-amber-500"
+                                }`}
+                              />
                             )}
                             <p
                               className={`min-w-0 flex-1 leading-snug ${
