@@ -32,6 +32,8 @@ import {
   STATUSES,
   STATUS_LABELS,
   type StatusValue,
+  DEFAULT_STICKY_COLOR,
+  STICKY_COLORS,
   avatarColor,
   cardEdge,
   daysRemaining,
@@ -40,6 +42,8 @@ import {
   formatDate,
   initials,
   isOverdue,
+  stickyPaper,
+  stickyTilt,
 } from "@/lib/task-meta";
 
 const INPUT_CLASS =
@@ -173,7 +177,7 @@ export default function BoardPage() {
   // instead of sitting there empty and broken.
   const [notesTableReady, setNotesTableReady] = useState(true);
   const [noteDraft, setNoteDraft] = useState<BoardNote | "new" | null>(null);
-  const [noteForm, setNoteForm] = useState({ title: "", body: "" });
+  const [noteForm, setNoteForm] = useState({ title: "", body: "", color: DEFAULT_STICKY_COLOR });
   const [savingNote, setSavingNote] = useState(false);
   const [stampingId, setStampingId] = useState<string | null>(null);
   const [confetti, setConfetti] = useState<ConfettiPiece[]>([]);
@@ -301,12 +305,12 @@ export default function BoardPage() {
   );
 
   function openNewNote() {
-    setNoteForm({ title: "", body: "" });
+    setNoteForm({ title: "", body: "", color: DEFAULT_STICKY_COLOR });
     setNoteDraft("new");
   }
 
   function openEditNote(n: BoardNote) {
-    setNoteForm({ title: n.title, body: n.body });
+    setNoteForm({ title: n.title, body: n.body, color: n.color || DEFAULT_STICKY_COLOR });
     setNoteDraft(n);
   }
 
@@ -321,7 +325,7 @@ export default function BoardPage() {
       const position = notes.length ? Math.max(...notes.map((n) => n.position)) + 1000 : 1000;
       const { data, error } = await supabase
         .from("board_notes")
-        .insert({ title, body, board_id: boardId, user_id: user.id, position })
+        .insert({ title, body, color: noteForm.color, board_id: boardId, user_id: user.id, position })
         .select()
         .single();
       if (data) setNotes((prev) => [...prev, data]);
@@ -329,7 +333,7 @@ export default function BoardPage() {
     } else {
       const { data, error } = await supabase
         .from("board_notes")
-        .update({ title, body })
+        .update({ title, body, color: noteForm.color })
         .eq("id", noteDraft.id)
         .select()
         .single();
@@ -1128,9 +1132,12 @@ export default function BoardPage() {
                 )}
               </div>
 
-              <div className="thin-scrollbar flex flex-col gap-2 rounded-2xl border border-amber-200/70 bg-[#FFFBF0] p-2.5 md:min-h-0 md:flex-1 md:overflow-y-auto dark:border-amber-900/30">
+              {/* No panel behind the notes: each one is its own stuck square, and the
+                  dark page shows through the gaps. Overflow stays visible at the sides
+                  so the tilt and the tack aren't clipped. */}
+              <div className="thin-scrollbar flex flex-col gap-3 px-1.5 pb-1 pt-2 md:min-h-0 md:flex-1 md:overflow-y-auto md:overflow-x-visible">
                 {!notesTableReady && (
-                  <p className="px-1 py-4 text-center text-[11px] leading-relaxed text-amber-800/70">
+                  <p className="rounded-lg border border-dashed border-[var(--g-line)] px-3 py-4 text-center text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
                     Notes need one more table.
                     <br />
                     Run <code className="font-mono">supabase/schema.sql</code> in the Supabase
@@ -1140,7 +1147,7 @@ export default function BoardPage() {
                 {notesTableReady && notes.length === 0 && (
                   <button
                     onClick={openNewNote}
-                    className="rounded-lg border border-dashed border-amber-300/80 px-3 py-6 text-center text-xs text-amber-700/70 hover:bg-amber-100/50"
+                    className="rounded-lg border border-dashed border-[var(--g-line)] px-3 py-6 text-center text-xs text-slate-400 hover:border-amber-400/60 hover:text-amber-500 dark:text-slate-500"
                   >
                     Nothing noted yet.
                     <br />
@@ -1150,15 +1157,23 @@ export default function BoardPage() {
                 {sortedNotes.map((n) => (
                   <div
                     key={n.id}
-                    className="group/note flex flex-col gap-1 border-b border-amber-200/70 pb-2 last:border-b-0 last:pb-0"
+                    style={{
+                      background: stickyPaper(n.color),
+                      transform: `rotate(${stickyTilt(n.id)}deg)`,
+                    }}
+                    className="group/note relative flex flex-col gap-1 rounded-sm px-3 py-2.5 shadow-[2px_3px_9px_-2px_rgba(0,0,0,.45)] transition-transform hover:!rotate-0"
                   >
+                    {/* The tack is what reads as "pinned" — no extra badge needed. */}
+                    {n.pinned && (
+                      <span
+                        aria-hidden
+                        className="absolute -top-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-red-600 shadow-[0_1px_3px_rgba(0,0,0,.5)] ring-1 ring-red-800/40"
+                      />
+                    )}
                     <div className="flex items-start gap-1.5">
-                      {n.pinned && (
-                        <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
-                      )}
                       <button
                         onClick={() => openEditNote(n)}
-                        className="min-w-0 flex-1 text-left text-[12px] font-bold leading-snug text-[#332A18] hover:underline"
+                        className="min-w-0 flex-1 text-left text-[12px] font-bold leading-snug text-slate-800 hover:underline"
                       >
                         {n.title || "Untitled note"}
                       </button>
@@ -1166,21 +1181,21 @@ export default function BoardPage() {
                         <button
                           onClick={() => toggleNotePin(n)}
                           title={n.pinned ? "Unpin" : "Pin to the top"}
-                          className="rounded p-0.5 text-amber-700/50 hover:bg-amber-100 hover:text-amber-800"
+                          className="rounded p-0.5 text-slate-500 hover:bg-black/10 hover:text-slate-800"
                         >
                           {n.pinned ? <PinOff size={11} /> : <Pin size={11} />}
                         </button>
                         <button
                           onClick={() => deleteNote(n)}
                           title="Delete note"
-                          className="rounded p-0.5 text-amber-700/50 hover:bg-red-50 hover:text-red-600"
+                          className="rounded p-0.5 text-slate-500 hover:bg-red-500/15 hover:text-red-700"
                         >
                           <Trash2 size={11} />
                         </button>
                       </div>
                     </div>
                     {n.body && (
-                      <p className="whitespace-pre-wrap text-[11px] leading-relaxed text-[#6E6046]">
+                      <p className="whitespace-pre-wrap text-[11px] leading-relaxed text-slate-600">
                         {n.body}
                       </p>
                     )}
@@ -1218,14 +1233,19 @@ export default function BoardPage() {
 
       {noteDraft && (
         <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="animate-modal-in w-full max-w-sm rounded-2xl border border-amber-200/70 bg-[#FFFBF0] p-6 shadow-xl">
+          {/* The dialog wears the note's own paper, so picking a colour previews it at
+              full size instead of as a swatch you have to imagine. */}
+          <div
+            style={{ background: stickyPaper(noteForm.color) }}
+            className="animate-modal-in w-full max-w-sm rounded-2xl p-6 shadow-xl"
+          >
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-lg font-semibold text-[#332A18]">
+              <h3 className="text-lg font-semibold text-slate-800">
                 {noteDraft === "new" ? "New note" : "Edit note"}
               </h3>
               <button
                 onClick={() => setNoteDraft(null)}
-                className="rounded-lg p-1 text-amber-700/50 hover:bg-amber-100 hover:text-amber-800"
+                className="rounded-lg p-1 text-slate-500 hover:bg-black/10 hover:text-slate-800"
               >
                 <X size={18} />
               </button>
@@ -1237,36 +1257,58 @@ export default function BoardPage() {
                 value={noteForm.title}
                 onChange={(e) => setNoteForm({ ...noteForm, title: e.target.value })}
                 placeholder="Site entry rules"
-                className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm font-semibold text-[#332A18] outline-none placeholder:font-normal placeholder:text-amber-700/35 focus:border-amber-400"
+                className="w-full rounded-lg border border-black/10 bg-white/70 px-3 py-2 text-sm font-semibold text-slate-800 outline-none placeholder:font-normal placeholder:text-slate-400 focus:border-black/25"
               />
               <textarea
                 value={noteForm.body}
                 onChange={(e) => setNoteForm({ ...noteForm, body: e.target.value })}
                 rows={5}
                 placeholder="Entry at 8:00 AM sharp, gate B. Zain closes the gate at 8:30."
-                className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm leading-relaxed text-[#4A3F28] outline-none placeholder:text-amber-700/35 focus:border-amber-400"
+                className="w-full rounded-lg border border-black/10 bg-white/70 px-3 py-2 text-sm leading-relaxed text-slate-700 outline-none placeholder:text-slate-400 focus:border-black/25"
               />
+
+              <div className="flex items-center gap-2" role="radiogroup" aria-label="Note colour">
+                <span className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                  Paper
+                </span>
+                {STICKY_COLORS.map((c) => (
+                  <button
+                    key={c.key}
+                    role="radio"
+                    aria-checked={noteForm.color === c.key}
+                    aria-label={c.label}
+                    title={c.label}
+                    onClick={() => setNoteForm({ ...noteForm, color: c.key })}
+                    style={{ background: c.paper }}
+                    className={`h-6 w-6 shrink-0 rounded-sm shadow-sm transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-700 ${
+                      noteForm.color === c.key
+                        ? "scale-110 ring-2 ring-slate-800"
+                        : "ring-1 ring-black/15 hover:ring-black/40"
+                    }`}
+                  />
+                ))}
+              </div>
             </div>
 
             <div className="mt-5 flex items-center justify-end gap-2">
               {noteDraft !== "new" && (
                 <button
                   onClick={() => deleteNote(noteDraft)}
-                  className="mr-auto rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
+                  className="mr-auto rounded-lg px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-500/15"
                 >
                   Delete
                 </button>
               )}
               <button
                 onClick={() => setNoteDraft(null)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-amber-800/70 hover:bg-amber-100"
+                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-black/10"
               >
                 Cancel
               </button>
               <button
                 onClick={saveNote}
                 disabled={savingNote || (!noteForm.title.trim() && !noteForm.body.trim())}
-                className="rounded-lg bg-[#332A18] px-4 py-2 text-sm font-medium text-[#FFFBF0] hover:bg-[#4A3F28] disabled:opacity-40"
+                className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900 disabled:opacity-40"
               >
                 {savingNote ? "Saving..." : "Save note"}
               </button>

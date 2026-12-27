@@ -125,6 +125,32 @@ export function cardEdge(opts: {
   return PERSON_COLORS[paletteIndex(opts.requesterName || opts.id)].edge;
 }
 
+// Sticky-note papers. You pick one per note, so the colour can mean whatever you
+// decide ("yellow = site rules") — unlike the old random card tint, which looked
+// like it meant something and never did.
+export const STICKY_COLORS = [
+  { key: "yellow", label: "Yellow", paper: "#FEF3C7" },
+  { key: "blue", label: "Blue", paper: "#DBEAFE" },
+  { key: "pink", label: "Pink", paper: "#FCE7F3" },
+  { key: "green", label: "Green", paper: "#D1FAE5" },
+  { key: "purple", label: "Purple", paper: "#EDE9FE" },
+  { key: "orange", label: "Orange", paper: "#FFEDD5" },
+] as const;
+
+export const DEFAULT_STICKY_COLOR = "yellow";
+
+export function stickyPaper(colorKey: string) {
+  return (STICKY_COLORS.find((c) => c.key === colorKey) ?? STICKY_COLORS[0]).paper;
+}
+
+// A small, permanent tilt per note so the column looks hand-stuck rather than
+// typeset. Derived from the id, not random, so a note doesn't twitch on re-render.
+export function stickyTilt(id: string) {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) hash = id.charCodeAt(i) + ((hash << 5) - hash);
+  return (Math.abs(hash) % 25) / 10 - 1.2;
+}
+
 export function initials(name: string) {
   return name
     .split(" ")

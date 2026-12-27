@@ -309,12 +309,17 @@ create table if not exists public.board_notes (
   body text not null default '',
   -- Pinned notes sort above the rest within a board.
   pinned boolean not null default false,
+  -- Sticky paper colour, chosen per note (see STICKY_COLORS in task-meta.ts).
+  color text not null default 'yellow',
   position double precision not null default 1000,
   board_id uuid not null references public.boards (id) on delete cascade,
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Safe to re-run: adds the column if the table predates it.
+alter table public.board_notes add column if not exists color text not null default 'yellow';
 
 create index if not exists board_notes_board_id_idx on public.board_notes (board_id);
 

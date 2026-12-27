@@ -19,6 +19,7 @@ export type BoardNote = {
   title: string;
   body: string;
   pinned: boolean;
+  color: string;
   position: number;
   board_id: string;
   user_id: string;
